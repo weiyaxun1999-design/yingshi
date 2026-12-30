@@ -1,0 +1,2 @@
+# 禁止直接访问数据库与内部文件
+Require all denied

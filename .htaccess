@@ -1,0 +1,11 @@
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteBase /
+RewriteRule ^list/([0-9]+)(?:-([0-9]+))?\.html$ index.php?p=category&id=$1&page=$2 [L,QSA]
+RewriteRule ^detail/([0-9]+)\.html$ index.php?p=detail&id=$1 [L,QSA]
+RewriteRule ^play/([0-9]+)(?:-([A-Za-z0-9_-]+)-([0-9]+))?\.html$ index.php?p=play&id=$1&from=$2&ep=$3 [L,QSA]
+RewriteRule ^search\.html$ index.php?p=search [L,QSA]
+RewriteRule ^login\.html$ index.php?p=login [L,QSA]
+RewriteRule ^register\.html$ index.php?p=register [L,QSA]
+RewriteRule ^logout\.html$ index.php?p=logout [L,QSA]
+</IfModule>
