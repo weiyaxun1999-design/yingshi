@@ -102,6 +102,7 @@ admin_header('编辑采集源', 'sources.php');
     unset($b);
     ?>
     <?php if ($bindRows): ?>
+      <script>window.__YS_CAT_OPTIONS__ = <?= json_encode(category_options_html()) ?>;</script>
       <div class="table-wrap">
         <table class="table bind-table">
           <thead><tr><th>远程分类</th><th>绑定到本地分类</th><th>状态</th><th class="th-actions">操作</th></tr></thead>
@@ -115,7 +116,7 @@ admin_header('编辑采集源', 'sources.php');
                     <option value="<?= (int)$rec['id'] ?>" data-rec="1" selected>★ 推荐匹配：<?= e($rec['name']) ?>（相似度 <?= (int)$rec['score'] ?>%）</option>
                   <?php endif; ?>
                   <option value="0" <?= $boundId === 0 && !$rec ? 'selected' : '' ?>>＋ 新建分类「<?= e($b['remote_type_name']) ?>」并绑定</option>
-                  <?= category_options_html($boundId) ?>
+                  <?php if ($boundId > 0): ?><option value="<?= $boundId ?>" selected><?= e($b['local_name'] ?: ('分类 #' . $boundId)) ?></option><?php endif; ?>
                 </select>
               </td>
               <td>

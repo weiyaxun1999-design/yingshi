@@ -223,7 +223,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $maxSort = (int)$pdo->query('SELECT COALESCE(MAX(sort), 0) FROM categories')->fetchColumn();
 // 影片数：分类自身 + 所有子孙分类的影片总数；删除弹窗里仍使用仅直属影片数
-$directCounts = category_video_direct_counts();
+$directCounts = admin_stats_cached('category_video_direct_counts', 60);
 $counts = category_video_counts_inclusive($directCounts);
 $bindCounts = [];
 foreach ($pdo->query('SELECT local_category_id, COUNT(*) AS n FROM source_categories WHERE local_category_id > 0 GROUP BY local_category_id') as $row) {

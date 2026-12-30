@@ -116,6 +116,19 @@ function admin_footer(): void
 </div>
 <script>window.__ADMIN_CSRF__ = <?= json_encode(csrf_token()) ?>;window.__ADMIN_BASE__ = <?= json_encode('/' . admin_entry() . '/') ?>;</script>
 <script src="<?= asset('js/admin.js') ?>"></script>
+<?php if (!empty($GLOBALS['admin_stale_stats'])): ?>
+<script>
+(function () {
+  var keys = <?= json_encode(array_keys($GLOBALS['admin_stale_stats'])) ?>;
+  keys.forEach(function (k) {
+    fetch(<?= json_encode(admin_url('api.php')) ?> + '?action=stats_refresh&key=' + encodeURIComponent(k), {
+      credentials: 'same-origin',
+      headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' }
+    }).catch(function () {});
+  });
+})();
+</script>
+<?php endif; ?>
 </body>
 </html>
     <?php

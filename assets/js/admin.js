@@ -328,8 +328,19 @@
       if (btn) btn.disabled = false;
     });
   }
+  var catOptionsHtml = window.__YS_CAT_OPTIONS__ || '';
   document.querySelectorAll('.bind-select').forEach(function (sel) {
-    sel.addEventListener('change', function () { bindRemote(sel, null); });
+    var populate = function () {
+      if (sel.dataset.populated === '1' || !catOptionsHtml) return;
+      var cur = sel.value;
+      sel.innerHTML = catOptionsHtml;
+      if (cur !== '') sel.value = cur;
+      sel.dataset.populated = '1';
+    };
+    sel.addEventListener('focus', populate);
+    sel.addEventListener('mousedown', populate);
+    sel.addEventListener('touchstart', populate, { passive: true });
+    sel.addEventListener('change', function () { populate(); bindRemote(sel, null); });
   });
   document.querySelectorAll('.js-bind-confirm').forEach(function (btn) {
     btn.addEventListener('click', function () {

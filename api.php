@@ -58,8 +58,9 @@ if ($h > 0) {
     $args[] = time() - $h * 3600;
 }
 if ($wd !== '') {
-    $where[] = 'name LIKE ?';
-    $args[] = '%' . $wd . '%';
+    $sw = video_search_sql($wd);
+    $where[] = $sw['sql'];
+    $args = array_merge($args, $sw['params']);
 }
 if ($from !== '') {
     $where[] = 'play_from LIKE ?';

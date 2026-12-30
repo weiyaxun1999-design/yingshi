@@ -3,23 +3,25 @@
 require __DIR__ . '/inc.php';
 
 $pdo = db();
-$videoTotal = (int)$pdo->query('SELECT COUNT(*) FROM videos')->fetchColumn();
-$videoPub = (int)$pdo->query('SELECT COUNT(*) FROM videos WHERE status = 1')->fetchColumn();
-$catTotal = (int)$pdo->query('SELECT COUNT(*) FROM categories')->fetchColumn();
-$srcTotal = (int)$pdo->query('SELECT COUNT(*) FROM sources')->fetchColumn();
-$srcOn = (int)$pdo->query('SELECT COUNT(*) FROM sources WHERE status = 1')->fetchColumn();
-$todayStart = strtotime('today');
-$st = $pdo->prepare('SELECT COUNT(*) FROM videos WHERE time_add >= ?');
-$st->execute([$todayStart]);
-$todayAdded = (int)$st->fetchColumn();
-$st = $pdo->prepare('SELECT COUNT(*) FROM collect_logs WHERE created_at >= ?');
-$st->execute([$todayStart]);
-$todayLogs = (int)$st->fetchColumn();
-$todayCollected = (int)$pdo->query('SELECT COALESCE(SUM(added + updated), 0) FROM collect_logs WHERE created_at >= ' . $todayStart)->fetchColumn();
-$unbound = (int)$pdo->query('SELECT COUNT(*) FROM source_categories WHERE local_category_id = 0')->fetchColumn();
+$stats = admin_stats_cached('dashboard', 120);
+$videoTotal = (int)($stats['video_total'] ?? 0);
+$videoPub = (int)($stats['video_pub'] ?? 0);
+$catTotal = (int)($stats['cat_total'] ?? 0);
+$srcTotal = (int)($stats['src_total'] ?? 0);
+$srcOn = (int)($stats['src_on'] ?? 0);
+$todayAdded = (int)($stats['today_added'] ?? 0);
+$todayLogs = (int)($stats['today_logs'] ?? 0);
+$todayCollected = (int)($stats['today_collected'] ?? 0);
+$unbound = (int)($stats['unbound'] ?? 0);
+$playSourcesCount = (int)($stats['play_sources'] ?? 0);
 
 $recentLogs = $pdo->query('SELECT l.*, s.name AS source_name FROM collect_logs l LEFT JOIN sources s ON s.id = l.source_id ORDER BY l.id DESC LIMIT 5')->fetchAll();
-$sources = $pdo->query('SELECT s.*, (SELECT COUNT(*) FROM video_map m WHERE m.source_id = s.id) AS video_count, (SELECT COUNT(*) FROM source_categories c WHERE c.source_id = s.id) AS cat_count FROM sources s ORDER BY s.id DESC LIMIT 5')->fetchAll();
+$sources = $pdo->query('SELECT s.*, (SELECT COUNT(*) FROM source_categories c WHERE c.source_id = s.id) AS cat_count FROM sources s ORDER BY s.id DESC LIMIT 5')->fetchAll();
+$sourceVideoCounts = admin_stats_cached('source_video_counts', 300);
+foreach ($sources as &$srcRow) {
+    $srcRow['video_count'] = (int)($sourceVideoCounts[(int)$srcRow['id']] ?? 0);
+}
+unset($srcRow);
 
 admin_header('控制台', 'index.php');
 ?>
@@ -64,7 +66,7 @@ admin_header('控制台', 'index.php');
 
   <section class="bento-tile stat-tile">
     <div class="tile-label">播放器</div>
-    <div class="tile-num"><?= (int)$pdo->query('SELECT COUNT(*) FROM play_sources')->fetchColumn() ?></div>
+    <div class="tile-num"><?= $playSourcesCount ?></div>
     <div class="tile-foot">未知播放器会自动登记</div>
   </section>
 </div>

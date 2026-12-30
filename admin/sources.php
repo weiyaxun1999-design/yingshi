@@ -108,11 +108,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     redirect(admin_url('sources.php'));
 }
 
-$sources = $pdo->query('SELECT s.*,
-    (SELECT COUNT(*) FROM source_categories c WHERE c.source_id = s.id) AS cat_count,
-    (SELECT COUNT(*) FROM source_categories c WHERE c.source_id = s.id AND c.local_category_id = 0) AS unbound_count,
-    (SELECT COUNT(*) FROM video_map m WHERE m.source_id = s.id) AS video_count
-    FROM sources s ORDER BY s.id DESC')->fetchAll();
+$sources = $pdo->query('SELECT * FROM sources ORDER BY id DESC')->fetchAll();
+$srcCatStat = [];
+foreach ($pdo->query('SELECT source_id, COUNT(*) AS n, SUM(CASE WHEN local_category_id = 0 THEN 1 ELSE 0 END) AS u FROM source_categories GROUP BY source_id') as $r) {
+    $srcCatStat[(int)$r['source_id']] = ['n' => (int)$r['n'], 'u' => (int)$r['u']];
+}
+$sourceVideoCounts = admin_stats_cached('source_video_counts', 300);
+foreach ($sources as &$srcRow) {
+    $sid = (int)$srcRow['id'];
+    $srcRow['cat_count'] = $srcCatStat[$sid]['n'] ?? 0;
+    $srcRow['unbound_count'] = $srcCatStat[$sid]['u'] ?? 0;
+    $srcRow['video_count'] = (int)($sourceVideoCounts[$sid] ?? 0);
+}
+unset($srcRow);
 $typeLabels = ['auto' => '自动识别', 'xml' => 'XML', 'json' => 'JSON'];
 $optLabels = [0 => '新增 + 更新', 1 => '仅新增', 2 => '仅更新'];
 admin_header('采集源', 'sources.php');

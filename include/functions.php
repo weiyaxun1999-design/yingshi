@@ -907,7 +907,7 @@ function category_video_direct_counts(): array
 {
     $out = [];
     try {
-        foreach (db()->query('SELECT category_id, COUNT(*) AS n FROM videos GROUP BY category_id') as $r) {
+        foreach (db()->query('SELECT category_id, COUNT(*) AS n FROM videos FORCE INDEX (idx_cat_status_time) GROUP BY category_id') as $r) {
             $cid = (int)$r['category_id'];
             if ($cid > 0) {
                 $out[$cid] = (int)$r['n'];
@@ -1645,4 +1645,180 @@ function safe_local_path(string $path, string $fallback = '/'): string
         return $fallback;
     }
     return $path;
+}
+
+/* ---------------- 影片搜索条件（全文索引加速） ---------------- */
+
+/** 检查 search 全文索引是否可用（每请求只查一次） */
+function video_search_fulltext_ready(): bool
+{
+    static $ready = null;
+    if ($ready === null) {
+        try {
+            $st = db()->query("SHOW INDEX FROM videos WHERE Key_name = 'ft_search'");
+            $ready = (bool)$st->fetch();
+        } catch (Throwable $e) {
+            $ready = false;
+        }
+    }
+    return $ready;
+}
+
+/**
+ * 构造影片关键词搜索条件：
+ *  - 关键词 >= 2 字且 ft_search 全文索引可用：走 MATCH ... AGAINST 布尔短语匹配（ngram，毫秒级）
+ *  - 其余情况（单字 / 索引不可用）：回退 LIKE 模糊匹配
+ * 返回值：['sql' => 条件 SQL（含 ? 占位符）, 'params' => 参数数组, 'mode' => 'fulltext'|'like']
+ */
+function video_search_sql(string $wd): array
+{
+    $wd = trim($wd);
+    $term = preg_replace('/[+\-><()~*"@\\\\]+/u', ' ', $wd);
+    $term = trim(preg_replace('/\s+/u', ' ', (string)$term));
+    if ($term !== '' && mb_strlen($term, 'UTF-8') >= 2 && video_search_fulltext_ready()) {
+        return [
+            'sql'    => 'MATCH(name, actor, director) AGAINST (? IN BOOLEAN MODE)',
+            'params' => ['"' . $term . '"'],
+            'mode'   => 'fulltext',
+        ];
+    }
+    $like = '%' . str_replace(['%', '_'], [' ', ' '], $wd) . '%';
+    return [
+        'sql'    => '(name LIKE ? OR actor LIKE ? OR director LIKE ?)',
+        'params' => [$like, $like, $like],
+        'mode'   => 'like',
+    ];
+}
+
+/* ---------------- 后台统计 / 列表缓存（避免大表重复全表扫描） ---------------- */
+
+function stats_cache_path(string $key): string
+{
+    return DATA_PATH . '/stats_' . preg_replace('/[^a-z0-9_]/', '', $key) . '.json';
+}
+
+function stats_cache_get(string $key): ?array
+{
+    $file = stats_cache_path($key);
+    if (!is_file($file)) {
+        return null;
+    }
+    $raw = @file_get_contents($file);
+    if ($raw === false || $raw === '') {
+        return null;
+    }
+    $j = json_decode($raw, true);
+    return is_array($j) && array_key_exists('data', $j) ? $j : null;
+}
+
+function stats_cache_set(string $key, $data): void
+{
+    $file = stats_cache_path($key);
+    $tmp = $file . '.' . getmypid() . '.tmp';
+    $json = json_encode(['ts' => time(), 'data' => $data], JSON_UNESCAPED_UNICODE);
+    if (@file_put_contents($tmp, $json, LOCK_EX) !== false) {
+        @rename($tmp, $file);
+    } else {
+        @unlink($tmp);
+    }
+}
+
+/** 计算指定的后台缓存数据（仅允许白名单 key） */
+function admin_stats_compute(string $key): ?array
+{
+    try {
+        $pdo = db();
+        if ($key === 'source_video_counts') {
+            $out = [];
+            foreach ($pdo->query('SELECT source_id, COUNT(*) AS n FROM video_map GROUP BY source_id') as $r) {
+                $out[(int)$r['source_id']] = (int)$r['n'];
+            }
+            return $out;
+        }
+        if ($key === 'category_video_direct_counts') {
+            $out = [];
+            foreach ($pdo->query('SELECT category_id, COUNT(*) AS n FROM videos FORCE INDEX (idx_cat_status_time) GROUP BY category_id') as $r) {
+                $cid = (int)$r['category_id'];
+                if ($cid > 0) {
+                    $out[$cid] = (int)$r['n'];
+                }
+            }
+            return $out;
+        }
+        if ($key === 'play_source_counts') {
+            $codes = $pdo->query('SELECT code FROM play_sources ORDER BY sort DESC, id ASC')->fetchAll(PDO::FETCH_COLUMN);
+            if (!$codes) {
+                return [];
+            }
+            $selects = [];
+            $params = [];
+            foreach ($codes as $i => $code) {
+                $selects[] = 'SUM(play_from LIKE ?) AS c' . $i;
+                $params[] = '%' . (string)$code . '%';
+            }
+            $st = $pdo->prepare('SELECT ' . implode(', ', $selects) . " FROM videos WHERE play_from <> ''");
+            $st->execute($params);
+            $row = $st->fetch(PDO::FETCH_NUM) ?: [];
+            $out = [];
+            foreach ($codes as $i => $code) {
+                $out[(string)$code] = (int)($row[$i] ?? 0);
+            }
+            return $out;
+        }
+        if ($key === 'dashboard') {
+            $today = strtotime('today');
+            $out = [];
+            $out['video_total'] = (int)$pdo->query('SELECT COUNT(*) FROM videos')->fetchColumn();
+            $out['video_pub'] = (int)$pdo->query('SELECT COUNT(*) FROM videos WHERE status = 1')->fetchColumn();
+            $st = $pdo->prepare('SELECT COUNT(*) FROM videos WHERE time_add >= ?');
+            $st->execute([$today]);
+            $out['today_added'] = (int)$st->fetchColumn();
+            $out['cat_total'] = (int)$pdo->query('SELECT COUNT(*) FROM categories')->fetchColumn();
+            $out['src_total'] = (int)$pdo->query('SELECT COUNT(*) FROM sources')->fetchColumn();
+            $out['src_on'] = (int)$pdo->query('SELECT COUNT(*) FROM sources WHERE status = 1')->fetchColumn();
+            $st = $pdo->prepare('SELECT COUNT(*) FROM collect_logs WHERE created_at >= ?');
+            $st->execute([$today]);
+            $out['today_logs'] = (int)$st->fetchColumn();
+            $st = $pdo->prepare('SELECT COALESCE(SUM(added + updated), 0) FROM collect_logs WHERE created_at >= ?');
+            $st->execute([$today]);
+            $out['today_collected'] = (int)$st->fetchColumn();
+            $out['unbound'] = (int)$pdo->query('SELECT COUNT(*) FROM source_categories WHERE local_category_id = 0')->fetchColumn();
+            $out['play_sources'] = (int)$pdo->query('SELECT COUNT(*) FROM play_sources')->fetchColumn();
+            return $out;
+        }
+    } catch (Throwable $e) {
+        error_log('[admin_stats_compute] ' . $key . ': ' . $e->getMessage());
+    }
+    return null;
+}
+
+/** 读取后台缓存；过期时返回旧数据并标记稍后异步刷新，缓存不存在时同步计算一次 */
+function admin_stats_cached(string $key, int $ttl): array
+{
+    $c = stats_cache_get($key);
+    if ($c !== null) {
+        if (time() - (int)($c['ts'] ?? 0) >= $ttl) {
+            $GLOBALS['admin_stale_stats'][$key] = true;
+        }
+        return is_array($c['data'] ?? null) ? $c['data'] : [];
+    }
+    $data = admin_stats_compute($key);
+    if ($data === null) {
+        return [];
+    }
+    stats_cache_set($key, $data);
+    return $data;
+}
+
+function admin_stats_refresh(string $key): bool
+{
+    if (!in_array($key, ['dashboard', 'source_video_counts', 'play_source_counts', 'category_video_direct_counts'], true)) {
+        return false;
+    }
+    $data = admin_stats_compute($key);
+    if ($data === null) {
+        return false;
+    }
+    stats_cache_set($key, $data);
+    return true;
 }

@@ -9,6 +9,10 @@ if (isset($_SERVER['SCRIPT_FILENAME']) && realpath((string)$_SERVER['SCRIPT_FILE
     http_response_code(403);
     exit('Forbidden');
 }
+
+if (!defined('DB_SCHEMA_VERSION')) {
+    define('DB_SCHEMA_VERSION', '20261230a');
+}
 function db_config(): array
 {
     static $cfg = null;
@@ -58,6 +62,15 @@ function db_init(): void
     }
     $done = true;
     $pdo = db();
+    // 已初始化且结构版本未变时直接返回，避免每次请求重复执行建表/迁移查询
+    try {
+        $verSt = $pdo->query("SELECT v FROM settings WHERE k = 'db_schema_version' LIMIT 1");
+        if ((string)$verSt->fetchColumn() === DB_SCHEMA_VERSION) {
+            return;
+        }
+    } catch (Throwable $e) {
+        // 首次安装 / 旧库：继续完整初始化
+    }
     $table = 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
 
     $pdo->exec("CREATE TABLE IF NOT EXISTS `settings` (
@@ -438,6 +451,29 @@ function db_init(): void
     if (!in_array('idx_status_time', $vidx, true)) {
         $pdo->exec('ALTER TABLE videos ADD INDEX idx_status_time (status, time_update, id)');
     }
+    // 分类列表排序索引（按热度 / 评分排序直接走有序索引，避免大分类 filesort）
+    if (!in_array('idx_status_score', $vidx, true)) {
+        try {
+            $pdo->exec('ALTER TABLE videos ADD INDEX idx_status_score (status, score, hits)');
+        } catch (Throwable $e) {
+            error_log('[db] create idx_status_score failed: ' . $e->getMessage());
+        }
+    }
+    if (!in_array('idx_status_hits', $vidx, true)) {
+        try {
+            $pdo->exec('ALTER TABLE videos ADD INDEX idx_status_hits (status, hits, id)');
+        } catch (Throwable $e) {
+            error_log('[db] create idx_status_hits failed: ' . $e->getMessage());
+        }
+    }
+    // 搜索全文索引（MySQL ngram 分词，支持中文子串毫秒级检索；不支持 ngram 的环境自动忽略，搜索退回 LIKE）
+    if (!in_array('ft_search', $vidx, true)) {
+        try {
+            $pdo->exec('ALTER TABLE videos ADD FULLTEXT INDEX ft_search (name, actor, director) WITH PARSER ngram');
+        } catch (Throwable $e) {
+            error_log('[db] create ft_search index failed: ' . $e->getMessage());
+        }
+    }
 
     // 管理员账号不内置任何默认账号密码：由安装向导中由安装者自行填写并写入 admins 表
 
@@ -469,5 +505,11 @@ function db_init(): void
         foreach ($seed as $row) {
             $st->execute($row);
         }
+    }
+    // 记录已完成的数据库结构版本，后续请求直接跳过初始化检查
+    try {
+        $pdo->prepare("INSERT INTO settings(k, v) VALUES('db_schema_version', ?) ON DUPLICATE KEY UPDATE v = VALUES(v)")
+            ->execute([DB_SCHEMA_VERSION]);
+    } catch (Throwable $e) {
     }
 }

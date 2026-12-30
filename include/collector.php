@@ -408,54 +408,75 @@ function category_canonical(string $name): string
  */
 function recommend_local_category(string $remoteName): ?array
 {
+    static $cands = null;
+    static $memo = [];
+    if (array_key_exists($remoteName, $memo)) {
+        return $memo[$remoteName];
+    }
     $target = category_name_normalize($remoteName);
     if ($target === '') {
+        $memo[$remoteName] = null;
         return null;
     }
+    if ($cands === null) {
+        $cands = [];
+        foreach (all_categories() as $c) {
+            $cand = category_name_normalize((string)$c['name']);
+            if ($cand === '') {
+                continue;
+            }
+            $canon = category_canonical($cand);
+            $chars = $canon === '' ? [] : preg_split('//u', $canon, -1, PREG_SPLIT_NO_EMPTY);
+            $cands[] = [
+                'id'    => (int)$c['id'],
+                'name'  => (string)$c['name'],
+                'norm'  => $cand,
+                'canon' => $canon,
+                'chars' => $chars ?: [],
+                'len'   => mb_strlen($cand),
+                'clen'  => mb_strlen($canon),
+            ];
+        }
+    }
     $targetCanon = category_canonical($target);
+    $targetLen = mb_strlen($target);
+    $targetCanonLen = mb_strlen($targetCanon);
     $best = null;
     $bestScore = 0;
-    foreach (all_categories() as $c) {
-        $cand = category_name_normalize((string)$c['name']);
-        if ($cand === '') {
-            continue;
-        }
-        $candCanon = category_canonical($cand);
+    foreach ($cands as $c) {
         $score = 0;
-        if ($cand === $target) {
+        if ($c['norm'] === $target) {
             $score = 100;
-        } elseif ($candCanon !== '' && $candCanon === $targetCanon) {
+        } elseif ($c['canon'] !== '' && $c['canon'] === $targetCanon) {
             $score = 94;
         } else {
-            $short = mb_strlen($target) <= mb_strlen($cand) ? $target : $cand;
-            $long = mb_strlen($target) <= mb_strlen($cand) ? $cand : $target;
+            $short = $targetLen <= $c['len'] ? $target : $c['norm'];
+            $long = $targetLen <= $c['len'] ? $c['norm'] : $target;
             if (mb_strlen($short) >= 2 && mb_strpos($long, $short) !== false) {
                 $score = 84;
-            } else {
-                // 按共同字符占比估算相似度
-                $a = count_chars($targetCanon, 1);
+            } elseif ($targetCanonLen > 0 && $c['clen'] > 0) {
                 $common = 0;
-                $targetLen = mb_strlen($targetCanon);
-                $candLen = mb_strlen($candCanon);
-                foreach (preg_split('//u', $candCanon, -1, PREG_SPLIT_NO_EMPTY) as $ch) {
-                    if (mb_strpos($targetCanon, $ch) !== false) {
+                foreach ($c['chars'] as $ch) {
+                    if (mb_strpos($targetCanon, $ch, 0, 'UTF-8') !== false) {
                         $common++;
                     }
                 }
-                if ($targetLen > 0 && $candLen > 0) {
-                    $ratio = (2 * $common) / ($targetLen + $candLen);
-                    $score = $ratio >= 0.6 ? (int)round($ratio * 90) : 0;
-                }
+                $ratio = (2 * $common) / ($targetCanonLen + $c['clen']);
+                $score = $ratio >= 0.6 ? (int)round($ratio * 90) : 0;
             }
         }
         if ($score > $bestScore) {
             $bestScore = $score;
-            $best = ['id' => (int)$c['id'], 'name' => (string)$c['name'], 'score' => $bestScore];
+            $best = ['id' => $c['id'], 'name' => $c['name'], 'score' => $bestScore];
+            if ($bestScore === 100) {
+                break;
+            }
         }
     }
     if (!$best || $bestScore < 60) {
-        return null;
+        $best = null;
     }
+    $memo[$remoteName] = $best;
     return $best;
 }
 

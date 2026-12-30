@@ -173,6 +173,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && $action === 'user_sessions') {
     ]);
 }
 
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && $action === 'stats_refresh') {
+    $key = input_str('key');
+    json_out(['ok' => admin_stats_refresh($key)]);
+}
+
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     json_out(['ok' => false, 'msg' => '只接受 POST 请求'], 405);
 }

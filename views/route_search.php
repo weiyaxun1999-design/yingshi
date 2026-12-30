@@ -10,20 +10,21 @@ $page = max(1, input_int('page', 1));
 $list = [];
 $total = 0;
 $pagecount = 0;
-if ($wd !== '') {
+$searchTooShort = ($wd !== '' && mb_strlen($wd, 'UTF-8') < 2);
+if ($wd !== '' && !$searchTooShort) {
     $pdo = db();
-    $like = '%' . str_replace(['%', '_'], [' ', ' '], $wd) . '%';
+    $search = video_search_sql($wd);
     $catSql = user_cat_sql();
-    $st = $pdo->prepare('SELECT COUNT(*) FROM videos WHERE status = 1 AND (name LIKE ? OR actor LIKE ? OR director LIKE ?)' . $catSql);
-    $st->execute([$like, $like, $like]);
+    $st = $pdo->prepare('SELECT COUNT(*) FROM videos WHERE status = 1 AND ' . $search['sql'] . $catSql);
+    $st->execute($search['params']);
     $total = (int)$st->fetchColumn();
     $pagecount = (int)ceil($total / $per);
     if ($page > $pagecount && $pagecount > 0) {
         $page = $pagecount;
     }
     $offset = ($page - 1) * $per;
-    $st = $pdo->prepare("SELECT * FROM videos WHERE status = 1 AND (name LIKE ? OR actor LIKE ? OR director LIKE ?)" . $catSql . " ORDER BY CASE WHEN name = ? THEN 0 ELSE 1 END, time_update DESC LIMIT $per OFFSET $offset");
-    $st->execute([$like, $like, $like, $wd]);
+    $st = $pdo->prepare("SELECT * FROM videos WHERE status = 1 AND " . $search['sql'] . $catSql . " ORDER BY CASE WHEN name = ? THEN 0 ELSE 1 END, time_update DESC LIMIT $per OFFSET $offset");
+    $st->execute(array_merge($search['params'], [$wd]));
     $list = $st->fetchAll();
 }
 $pageTitle = ($wd !== '' ? '搜索：' . $wd . ' - ' : '搜索 - ') . $siteName;
@@ -38,12 +39,16 @@ include __DIR__ . '/header.php';
       <input type="search" name="wd" value="<?= e($wd) ?>" placeholder="输入影片名称、演员或导演" maxlength="40" autofocus>
       <button class="btn btn-primary" type="submit">搜索</button>
     </form>
-    <?php if ($wd !== ''): ?>
+    <?php if ($wd !== '' && $searchTooShort): ?>
+      <p class="muted">请输入至少 2 个字再搜索</p>
+    <?php elseif ($wd !== ''): ?>
       <p class="muted">“<?= e($wd) ?>” 找到 <strong><?= $total ?></strong> 部影片</p>
     <?php endif; ?>
   </div>
 
-  <?php if ($wd !== '' && $list): ?>
+  <?php if ($searchTooShort): ?>
+    <div class="empty-state"><p class="muted">搜索关键词至少需要 2 个字，请补充后重试。</p></div>
+  <?php elseif ($wd !== '' && $list): ?>
     <div class="grid cards cards-5">
       <?php foreach ($list as $v) echo video_card($v); ?>
     </div>

@@ -72,7 +72,12 @@ if ($editId > 0) {
     $st->execute([$editId]);
     $editing = $st->fetch() ?: null;
 }
-$list = $pdo->query("SELECT p.*, (SELECT COUNT(*) FROM videos v WHERE v.play_from LIKE CONCAT('%', p.code, '%')) AS video_count FROM play_sources p ORDER BY p.sort DESC, p.id ASC")->fetchAll();
+$list = $pdo->query('SELECT * FROM play_sources ORDER BY sort DESC, id ASC')->fetchAll();
+$playSourceCounts = admin_stats_cached('play_source_counts', 600);
+foreach ($list as &$pRow) {
+    $pRow['video_count'] = (int)($playSourceCounts[(string)$pRow['code']] ?? 0);
+}
+unset($pRow);
 admin_header('播放器管理', 'playsources.php');
 ?>
 <div class="bento bento-2col">
