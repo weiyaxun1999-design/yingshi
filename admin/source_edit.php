@@ -41,7 +41,10 @@ admin_header('编辑采集源', 'sources.php');
   <section class="panel-card">
     <div class="panel-card-head">
       <h2>编辑「<?= e($source['name']) ?>」</h2>
-      <a class="link" href="<?= e(admin_url('sources.php')) ?>">返回列表</a>
+      <div class="head-tools">
+        <a class="btn btn-primary btn-sm" href="<?= e(admin_url('collect.php')) ?>?source_id=<?= (int)$id ?>">进入采集中心</a>
+        <a class="btn btn-ghost btn-sm" href="<?= e(admin_url('sources.php')) ?>">返回列表</a>
+      </div>
     </div>
     <form method="post" action="" class="form-grid">
       <?= csrf_field() ?>

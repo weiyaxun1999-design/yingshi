@@ -16,11 +16,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $param = trim(input_str('param'));
         if ($name === '' || $baseUrl === '') {
             flash('err', '请填写采集源名称和采集地址');
-            redirect(admin_url('sources.php'));
+            redirect(admin_url('sources.php') . '?add=1');
         }
         if (!preg_match('#^https?://#i', $baseUrl) || !http_url_allowed($baseUrl)) {
             flash('err', '采集地址必须以 http:// 或 https:// 开头，且不能指向内网 / 本机地址');
-            redirect(admin_url('sources.php'));
+            redirect(admin_url('sources.php') . '?add=1');
         }
         $st = $pdo->prepare('INSERT INTO sources(name, base_url, api_type, opt, filter_words, param, status, created_at) VALUES(?,?,?,?,?,?,1,?)');
         $st->execute([$name, $baseUrl, $apiType, $opt, $filterWords, $param, time()]);
@@ -125,84 +125,22 @@ $typeLabels = ['auto' => '自动识别', 'xml' => 'XML', 'json' => 'JSON'];
 $optLabels = [0 => '新增 + 更新', 1 => '仅新增', 2 => '仅更新'];
 admin_header('采集源', 'sources.php');
 ?>
-<div class="bento bento-2col">
-  <section class="panel-card">
-    <div class="panel-card-head">
-      <h2>添加采集源</h2>
-      <span class="muted">首次添加自动新建视频分类并绑定</span>
-    </div>
-    <form method="post" action="<?= e(admin_url('sources.php')) ?>" class="form-grid" id="add-source-form">
-      <?= csrf_field() ?>
-      <input type="hidden" name="action" value="add">
-      <label class="field">
-        <span>采集源名称</span>
-        <input type="text" name="name" id="src-name" placeholder="例如：量子m3u8" maxlength="40" required>
-      </label>
-      <label class="field">
-        <span>采集接口地址</span>
-        <input type="text" name="base_url" id="src-url" placeholder="https://cj.lziapi.com/api.php/provide/vod/from/lzm3u8/at/xml/" required>
-        <small class="hint">支持苹果CMS v10 的 XML / JSON 采集接口，如量子资源的 at/xml 地址。</small>
-      </label>
-      <div class="form-row-2">
-        <label class="field">
-          <span>接口类型</span>
-          <select name="api_type">
-            <option value="auto">自动识别（推荐）</option>
-            <option value="xml">XML</option>
-            <option value="json">JSON</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>入库规则</span>
-          <select name="opt">
-            <option value="0">新增 + 更新（推荐）</option>
-            <option value="1">仅新增</option>
-            <option value="2">仅更新</option>
-          </select>
-        </label>
-      </div>
-      <div class="form-row-2">
-        <label class="field">
-          <span>过滤词（可选）</span>
-          <input type="text" name="filter_words" placeholder="命中片名关键词则跳过，逗号分隔">
-        </label>
-        <label class="field">
-          <span>附加参数（可选）</span>
-          <input type="text" name="param" placeholder="例如：ct=1 或 from=xxx">
-        </label>
-      </div>
-      <div class="form-actions">
-        <button class="btn btn-primary" type="submit">添加采集源</button>
-        <span class="muted small">添加后会立即拉取远程分类并自动匹配已有本地分类；未匹配的在「编辑/绑定」中手动绑定或一键新建。</span>
-      </div>
-    </form>
-  </section>
-
-  <section class="panel-card">
-    <div class="panel-card-head">
-      <h2>采集源说明</h2>
-    </div>
-    <div class="guide-list">
-      <div class="guide-item"><span class="guide-num">1</span><div><strong>添加即自动匹配分类</strong><p>添加采集源时读取远程分类（<code>ac=list</code>），自动匹配已有本地分类（同名 / 别名 / 包含关系）；匹配不到的不会自动新建，进入采集中心可查看推荐分类并手动绑定或一键新建。</p></div></div>
-      <div class="guide-item"><span class="guide-num">2</span><div><strong>兼容苹果CMS协议</strong><p>支持 <code>/at/xml/</code> 的 XML 接口与默认 JSON 接口，参数遵循 <code>ac / t / pg / h / wd / ids</code>。</p></div></div>
-      <div class="guide-item"><span class="guide-num">3</span><div><strong>多源自动合并</strong><p>同名同分类的影片按播放线路合并：同线路更新地址，新线路自动追加，不会重复建片。</p></div></div>
-      <div class="guide-item"><span class="guide-num">4</span><div><strong>只存地址不存资源</strong><p>系统不下载封面、不保存视频文件，仅保存接口返回的播放地址，播放走第三方线路。</p></div></div>
-    </div>
-    <div class="cron-box">
-      <div class="cron-box-title">自动采集 · 宝塔计划任务</div>
-      <p class="cron-box-desc">复制下方订阅链接 → 宝塔面板「计划任务」→ 任务类型选「访问URL」→ 周期建议每小时（或每天低峰）→ 粘贴链接。任务到点自动采集全部启用源，结果实时写入「采集日志」。</p>
-      <div class="copy-row">
-        <input type="text" readonly value="<?= e(cron_url(0, 24, 2)) ?>" id="cron-all-url" onclick="this.select()">
-        <button type="button" class="btn btn-primary btn-sm" onclick="copyText('<?= e(cron_url(0, 24, 2)) ?>')">一键复制全部源订阅链接</button>
-      </div>
-    </div>
-  </section>
+<div class="cron-box cron-box-wide">
+  <div class="cron-box-title">自动采集 · 宝塔计划任务</div>
+  <p class="cron-box-desc">复制下方订阅链接 → 宝塔面板「计划任务」→ 任务类型选「访问URL」→ 周期建议每小时（或每天低峰）→ 粘贴链接。任务到点自动采集全部启用源，结果实时写入「采集日志」。</p>
+  <div class="copy-row">
+    <input type="text" readonly value="<?= e(cron_url(0, 24, 2)) ?>" id="cron-all-url" onclick="this.select()">
+    <button type="button" class="btn btn-primary btn-sm" onclick="copyText('<?= e(cron_url(0, 24, 2)) ?>')">一键复制全部源订阅链接</button>
+  </div>
 </div>
 
-<section class="panel-card section-gap">
+<section class="panel-card">
   <div class="panel-card-head">
     <h2>已添加的采集源</h2>
-    <span class="muted">共 <?= count($sources) ?> 个</span>
+    <div class="head-tools">
+      <a class="btn btn-primary btn-sm" href="<?= e(admin_url('sources.php')) ?>?add=1">＋ 添加采集源</a>
+      <span class="muted">共 <?= count($sources) ?> 个</span>
+    </div>
   </div>
   <?php if ($sources): ?>
   <div class="table-wrap">
@@ -256,10 +194,66 @@ admin_header('采集源', 'sources.php');
   <?php else: ?>
     <div class="empty-box">
       <p>还没有采集源。</p>
-      <p class="muted">使用上方的表单添加第一个采集源，例如量子m3u8资源接口。</p>
+      <p class="muted">点击右上角「添加采集源」添加第一个采集源，例如量子m3u8资源接口。</p>
     </div>
   <?php endif; ?>
 </section>
+<div class="modal-mask" id="add-source-modal" role="dialog" aria-modal="true" aria-labelledby="add-source-title"<?= input_int('add', 0) === 1 ? '' : ' hidden' ?>>
+  <div class="modal-card modal-card-lg">
+    <div class="modal-head">
+      <div>
+        <h3 id="add-source-title">添加采集源</h3>
+        <p class="modal-sub">添加后会立即拉取远程分类并自动匹配已有本地分类；匹配不到的不会自动新建，可在「编辑/绑定」中手动绑定或一键新建。</p>
+      </div>
+      <a class="modal-x" href="<?= e(admin_url('sources.php')) ?>" aria-label="关闭弹窗">×</a>
+    </div>
+    <form method="post" action="<?= e(admin_url('sources.php')) ?>" class="form-grid" id="add-source-form">
+      <?= csrf_field() ?>
+      <input type="hidden" name="action" value="add">
+      <label class="field">
+        <span>采集源名称</span>
+        <input type="text" name="name" id="src-name" placeholder="例如：量子m3u8" maxlength="40" required>
+      </label>
+      <label class="field">
+        <span>采集接口地址</span>
+        <input type="text" name="base_url" id="src-url" placeholder="https://cj.lziapi.com/api.php/provide/vod/from/lzm3u8/at/xml/" required>
+        <small class="hint">支持苹果CMS v10 的 XML / JSON 采集接口，如量子资源的 at/xml 地址。</small>
+      </label>
+      <div class="form-row-2">
+        <label class="field">
+          <span>接口类型</span>
+          <select name="api_type">
+            <option value="auto">自动识别（推荐）</option>
+            <option value="xml">XML</option>
+            <option value="json">JSON</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>入库规则</span>
+          <select name="opt">
+            <option value="0">新增 + 更新（推荐）</option>
+            <option value="1">仅新增</option>
+            <option value="2">仅更新</option>
+          </select>
+        </label>
+      </div>
+      <div class="form-row-2">
+        <label class="field">
+          <span>过滤词（可选）</span>
+          <input type="text" name="filter_words" placeholder="命中片名关键词则跳过，逗号分隔">
+        </label>
+        <label class="field">
+          <span>附加参数（可选）</span>
+          <input type="text" name="param" placeholder="例如：ct=1 或 from=xxx">
+        </label>
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit">添加采集源</button>
+        <a class="btn btn-ghost" href="<?= e(admin_url('sources.php')) ?>">取消</a>
+      </div>
+    </form>
+  </div>
+</div>
 <div class="modal-mask" id="del-source-modal" hidden>
   <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="del-source-title">
     <h3 id="del-source-title">删除采集源</h3>

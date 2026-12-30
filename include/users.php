@@ -32,7 +32,7 @@ function user_groups(bool $refresh = false): array
 {
     static $rows = null;
     if ($rows === null || $refresh) {
-        $rows = db()->query('SELECT * FROM user_groups ORDER BY id ASC')->fetchAll();
+        $rows = db()->query('SELECT * FROM user_groups ORDER BY is_guest DESC, id ASC')->fetchAll();
     }
     return $rows;
 }
@@ -50,12 +50,19 @@ function user_group_find(int $id): ?array
 function default_user_group(): ?array
 {
     foreach (user_groups() as $g) {
+        if ((int)($g['is_guest'] ?? 0) === 1) {
+            continue;
+        }
         if ((int)$g['is_default'] === 1) {
             return $g;
         }
     }
-    $all = user_groups();
-    return $all[0] ?? null;
+    foreach (user_groups() as $g) {
+        if ((int)($g['is_guest'] ?? 0) !== 1) {
+            return $g;
+        }
+    }
+    return null;
 }
 
 /** 用户组允许的分类集合：null 表示全部分类；数组表示允许的分类 ID 列表 */
@@ -85,6 +92,68 @@ function group_allows_category(?array $group, int $catId): bool
         return true;
     }
     return in_array($catId, $set, true);
+}
+
+/* ---------------- 游客用户组（未登录访客） ---------------- */
+
+/** 游客用户组（is_guest = 1）：未登录访客按此组的可观看分类判断播放是否需要登录 */
+function guest_user_group(): ?array
+{
+    static $guest = false;
+    if ($guest === false) {
+        $guest = null;
+        foreach (user_groups() as $g) {
+            if ((int)($g['is_guest'] ?? 0) === 1) {
+                $guest = $g;
+                break;
+            }
+        }
+    }
+    return $guest;
+}
+
+/** 是否允许游客访问除播放页外的内容（首页 / 分类 / 搜索 / 详情）；关闭后未登录访问任何内容都需先登录 */
+function guest_browse_allowed(): bool
+{
+    $group = guest_user_group();
+    if (!$group) {
+        return true;
+    }
+    return (int)($group['guest_browse'] ?? 1) === 1;
+}
+
+/** 未登录访客是否可直接观看指定分类：需允许游客浏览，且游客组勾选了该分类或其上级分类，否则需要登录 */
+function guest_can_watch_category(int $catId): bool
+{
+    if ($catId <= 0) {
+        return false;
+    }
+    $group = guest_user_group();
+    if (!$group || !guest_browse_allowed()) {
+        return false;
+    }
+    $set = group_allowed_set($group);
+    if ($set === null) {
+        return true;
+    }
+    if (!$set) {
+        return false;
+    }
+    if (in_array($catId, $set, true)) {
+        return true;
+    }
+    $cur = $catId;
+    for ($i = 0; $i < 20 && $cur > 0; $i++) {
+        $c = find_category($cur);
+        if (!$c) {
+            break;
+        }
+        $cur = (int)$c['parent_id'];
+        if ($cur > 0 && in_array($cur, $set, true)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /* ---------------- 当前登录用户 ---------------- */
@@ -403,7 +472,7 @@ function user_allowed_category_set(?array $user = null): ?array
 {
     $user = $user ?? current_user();
     if (!$user) {
-        // 未登录访客可浏览全部分类与影片（仅播放页需要登录，登录后按所属用户组权限控制）
+        // 未登录访客可浏览全部分类与影片；是否需登录才可播放由「游客」用户组的可观看分类控制
         return null;
     }
     $group = $user['group'] ?? user_group_find((int)($user['group_id'] ?? 0));

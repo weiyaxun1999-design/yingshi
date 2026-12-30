@@ -15,7 +15,16 @@ $p = input_str('p', 'home');
 $siteName = setting('site_name', '影视大全');
 $siteSub = setting('site_sub', '');
 
-// 未登录访客可浏览前台首页、分类、搜索与影视详情；播放页在 route_play.php 中校验登录并弹出登录弹窗
+// 未登录访客：默认可浏览首页、分类、搜索与影视详情，播放页在 route_play.php 中校验登录并弹出登录弹窗；
+// 若后台游客用户组取消勾选「允许游客访问除播放页外的内容」，则未登录访问内容页统一跳转登录页
+if (!current_user() && !guest_browse_allowed()) {
+    $contentRoutes = ['home', 'category', 'detail', 'search'];
+    $nonContentRoutes = ['login', 'register', 'logout', 'account', 'history', 'history_progress', 'history_delete', 'play', 'danmaku'];
+    if (in_array($p, $contentRoutes, true) || !in_array($p, $nonContentRoutes, true)) {
+        $target = (string)($_SERVER['REQUEST_URI'] ?? '/');
+        redirect('/index.php?p=login&redirect=' . rawurlencode($target));
+    }
+}
 
 switch ($p) {
     case 'login':

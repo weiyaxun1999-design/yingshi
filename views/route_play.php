@@ -12,8 +12,8 @@ if (!$v || (int)$v['status'] !== 1) {
     return;
 }
 
-// 未登录访客进入播放页：不跳转离开，而是在当前播放页弹出登录弹窗；登录成功后停留在当前播放页
-if (!current_user()) {
+// 未登录访客：若游客用户组允许观看该影片分类则直接播放；否则不跳转离开，在当前播放页弹出登录弹窗
+if (!current_user() && !guest_can_watch_category((int)$v['category_id'])) {
     $gateParams = ['id' => $id];
     $gateFrom = input_str('from');
     if ($gateFrom !== '') {

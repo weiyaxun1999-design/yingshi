@@ -1364,6 +1364,7 @@
             });
           }
           if (window.ysApplyCatTree) { window.ysApplyCatTree(); }
+          if (window.ysApplyCatColors) { window.ysApplyCatColors(); }
           ceCloseFn();
           showToast('✔ ' + r.msg, true);
         }).catch(function (err) {
@@ -1544,6 +1545,7 @@
           }
         }
         if (window.ysApplyCatTree) { window.ysApplyCatTree(); }
+        if (window.ysApplyCatColors) { window.ysApplyCatColors(); }
         var totalEl = document.getElementById('cat-total');
         if (totalEl) {
           var m = (totalEl.textContent || '').match(/\d+/);
@@ -2246,8 +2248,42 @@ document.addEventListener('click', function (e) {
     btn.setAttribute('aria-label', ex ? '展开子分类' : '收起子分类');
     apply();
   });
+  var applyColors = function () {
+    var rows = Array.prototype.slice.call(tbody.querySelectorAll('tr[data-cat-id]'));
+    var byId = {};
+    var childrenMap = {};
+    var roots = [];
+    rows.forEach(function (r) {
+      byId[r.dataset.catId] = r;
+      for (var t = 1; t <= 5; t++) { r.classList.remove('cat-tone-' + t); }
+      for (var d = 0; d <= 6; d++) { r.classList.remove('cat-d' + d); }
+      r.classList.remove('cat-alt');
+      r.classList.add('cat-row');
+    });
+    rows.forEach(function (r) {
+      var pid = r.dataset.parentId || '0';
+      if (!pid || pid === '0' || !byId[pid]) {
+        roots.push(r);
+      } else {
+        if (!childrenMap[pid]) { childrenMap[pid] = []; }
+        childrenMap[pid].push(r);
+      }
+    });
+    var walk = function (r, tone, depth, alt) {
+      r.classList.add('cat-tone-' + tone, 'cat-d' + Math.min(depth, 6));
+      if (alt && depth > 0) { r.classList.add('cat-alt'); }
+      (childrenMap[r.dataset.catId] || []).forEach(function (ch, i) {
+        walk(ch, tone, depth + 1, (i % 2) === 1);
+      });
+    };
+    roots.forEach(function (r, idx) {
+      walk(r, (idx % 5) + 1, 0, false);
+    });
+  };
+  window.ysApplyCatColors = applyColors;
   window.ysApplyCatTree = apply;
   apply();
+  applyColors();
 })();
 
 /* 用户管理：播放历史二级弹窗 */

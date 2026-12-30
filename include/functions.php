@@ -860,9 +860,13 @@ function category_append_to_restricted_groups(int $catId): void
     }
     try {
         $pdo = db();
-        $rows = $pdo->query('SELECT id, allowed_cats FROM user_groups')->fetchAll();
+        $rows = $pdo->query('SELECT id, allowed_cats, is_guest FROM user_groups')->fetchAll();
         $st = $pdo->prepare('UPDATE user_groups SET allowed_cats = ? WHERE id = ?');
         foreach ($rows as $g) {
+            // 游客组不自动追加新建分类：默认无权限即需登录观看，去留由管理员在用户组中手动勾选
+            if ((int)($g['is_guest'] ?? 0) === 1) {
+                continue;
+            }
             $raw = trim((string)($g['allowed_cats'] ?? ''));
             if ($raw === '*' || $raw === '') {
                 continue;

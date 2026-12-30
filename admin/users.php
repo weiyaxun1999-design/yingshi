@@ -15,14 +15,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $maxUses = max(0, input_int('max_uses', 0));
             $groupId = max(0, input_int('group_id', 0));
             if ($groupId > 0) {
-                $gchk = $pdo->prepare('SELECT id FROM user_groups WHERE id = ? LIMIT 1');
+                $gchk = $pdo->prepare('SELECT id FROM user_groups WHERE id = ? AND is_guest = 0 LIMIT 1');
                 $gchk->execute([$groupId]);
                 if (!$gchk->fetchColumn()) {
                     $groupId = 0;
                 }
             }
             if ($groupId === 0) {
-                $groupId = (int)$pdo->query('SELECT id FROM user_groups ORDER BY is_default DESC, id ASC LIMIT 1')->fetchColumn();
+                $groupId = (int)$pdo->query('SELECT id FROM user_groups WHERE is_guest = 0 ORDER BY is_default DESC, id ASC LIMIT 1')->fetchColumn();
             }
             if ($code === '') {
                 $code = invite_generate_code(8);
@@ -47,7 +47,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             flash('ok', '邀请码状态已切换');
         } elseif ($action === 'invite_set_group' && $id > 0) {
             $groupId = max(0, input_int('group_id', 0));
-            $gchk = $pdo->prepare('SELECT id FROM user_groups WHERE id = ? LIMIT 1');
+            $gchk = $pdo->prepare('SELECT id FROM user_groups WHERE id = ? AND is_guest = 0 LIMIT 1');
             $gchk->execute([$groupId]);
             if ($groupId <= 0 || !$gchk->fetchColumn()) {
                 flash('err', '请选择有效的用户组');
@@ -138,7 +138,7 @@ $stats = [
 
 // 邀请码数据（弹窗内展示）
 $invites = $pdo->query('SELECT * FROM invite_codes ORDER BY id DESC')->fetchAll();
-$userGroups = $pdo->query('SELECT id, name, is_default FROM user_groups ORDER BY is_default DESC, id ASC')->fetchAll();
+$userGroups = $pdo->query('SELECT id, name, is_default FROM user_groups WHERE is_guest = 0 ORDER BY is_default DESC, id ASC')->fetchAll();
 $defaultGroupId = 0;
 foreach ($userGroups as $g) {
     if ((int)$g['is_default'] === 1) {

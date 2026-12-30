@@ -61,7 +61,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $regGroupId = (int)($group['id'] ?? 0);
                 $invGid = (int)($invRow['group_id'] ?? 0);
                 if ($invGid > 0) {
-                    $gst = $pdo->prepare('SELECT id FROM user_groups WHERE id = ? LIMIT 1');
+                    $gst = $pdo->prepare('SELECT id FROM user_groups WHERE id = ? AND is_guest = 0 LIMIT 1');
                     $gst->execute([$invGid]);
                     $gidOk = (int)$gst->fetchColumn();
                     if ($gidOk > 0) {

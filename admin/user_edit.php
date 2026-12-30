@@ -13,7 +13,7 @@ if ($id > 0) {
         redirect(admin_url('users.php'));
     }
 }
-$groups = user_groups(true);
+$groups = array_values(array_filter(user_groups(true), static fn($g) => (int)($g['is_guest'] ?? 0) !== 1));
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     require_csrf();
@@ -49,8 +49,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($err === '' && $expiresAt <= 0) {
         $err = '到期时间格式不正确，请重新选择';
     }
-    if ($err === '' && !user_group_find($groupId)) {
-        $groupId = (int)(default_user_group()['id'] ?? 0);
+    if ($err === '') {
+        $gsel = user_group_find($groupId);
+        if (!$gsel || (int)($gsel['is_guest'] ?? 0) === 1) {
+            $groupId = (int)(default_user_group()['id'] ?? 0);
+        }
     }
     if ($err !== '') {
         flash('err', $err);
@@ -99,6 +102,16 @@ $val = function (string $k, string $d = '') use ($user) {
     return $user ? (string)($user[$k] ?? $d) : $d;
 };
 $curGroup = (int)$val('group_id', (string)(default_user_group()['id'] ?? 0));
+$groupAllowedId = 0;
+foreach ($groups as $g) {
+    if ((int)$g['id'] === $curGroup) {
+        $groupAllowedId = $curGroup;
+        break;
+    }
+}
+if ($groupAllowedId === 0) {
+    $curGroup = (int)(default_user_group()['id'] ?? 0);
+}
 $expiresValTs = 0;
 $expiresRawVal = $val('expires_at', '');
 if ($expiresRawVal !== '') {

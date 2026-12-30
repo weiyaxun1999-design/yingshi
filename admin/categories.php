@@ -278,13 +278,20 @@ admin_header('分类管理', 'categories.php');
       <tbody>
       <?php
       // 按父子层级深度优先展示：所有子分类都紧跟在其父分类下面（多级子分类逐级缩进）
-      $renderCatRow = function (array $c, int $depth) use (&$renderCatRow, $counts, $directCounts, $bindCounts, $childCounts) {
+      $renderCatRow = function (array $c, int $depth, int $tone = 1, bool $alt = false) use (&$renderCatRow, $counts, $directCounts, $bindCounts, $childCounts) {
           $cid = (int)$c['id'];
           $pid = (int)$c['parent_id'];
           $navOn = (int)($c['is_nav'] ?? 1) === 1;
           $hasKids = !empty($c['children']);
+          $rowClass = 'cat-row cat-tone-' . $tone . ' cat-d' . min($depth, 6);
+          if ($alt && $depth > 0) {
+              $rowClass .= ' cat-alt';
+          }
+          if ($depth > 0) {
+              $rowClass .= ' is-row-hidden';
+          }
           ?>
-        <tr data-cat-id="<?= $cid ?>" data-depth="<?= $depth ?>" data-parent-id="<?= $pid ?>"<?= $depth > 0 ? ' class="is-row-hidden"' : '' ?>>
+        <tr data-cat-id="<?= $cid ?>" data-depth="<?= $depth ?>" data-parent-id="<?= $pid ?>" class="<?= $rowClass ?>">
           <td class="mono"><?= $cid ?></td>
           <td>
             <?php if ($depth > 0): ?><span class="tree-indent" style="margin-left:<?= ($depth - 1) * 18 ?>px">└</span><?php endif; ?>
@@ -307,13 +314,13 @@ admin_header('分类管理', 'categories.php');
         </tr>
           <?php
           if ($hasKids) {
-              foreach ($c['children'] as $ch) {
-                  $renderCatRow($ch, $depth + 1);
+              foreach (array_values($c['children']) as $k => $ch) {
+                  $renderCatRow($ch, $depth + 1, $tone, ($k % 2) === 1);
               }
           }
       };
-      foreach (category_tree() as $rootCat) {
-          $renderCatRow($rootCat, 0);
+      foreach (array_values(category_tree()) as $rootIdx => $rootCat) {
+          $renderCatRow($rootCat, 0, ($rootIdx % 5) + 1, false);
       }
       ?>
       </tbody>
