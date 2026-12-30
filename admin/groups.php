@@ -11,7 +11,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $cur = $id > 0 ? user_group_find($id) : null;
         $isGuest = $cur && (int)($cur['is_guest'] ?? 0) === 1;
         $name = clean_text(input_str('name'), 40);
-        $isDefault = input_str('is_default') === '1' ? 1 : 0;
+        $isDefault = $cur ? (int)($cur['is_default'] ?? 0) : 0;
         $guestBrowse = 0;
         if ($isGuest) {
             // 访客组为系统自带用户组：名称固定、不可设为默认注册用户组，只允许修改可观看分类与访客浏览开关
@@ -40,15 +40,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             $allowed = implode(',', $picked);
         }
-        // 默认用户组只能有一个，且必须保留一个；访客组不可设为默认注册用户组
-        if ($cur && (int)$cur['is_default'] === 1) {
-            $isDefault = 1; // 默认组不允许取消默认
-        }
+        // 访客组不作为注册回退组
         if ($isGuest) {
             $isDefault = 0;
-        }
-        if ($isDefault === 1) {
-            $pdo->prepare('UPDATE user_groups SET is_default = 0 WHERE id <> ? AND is_guest = 0')->execute([$id]);
         }
         if ($id > 0) {
             if ($isGuest) {
@@ -79,8 +73,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             flash('err', '用户组不存在');
         } elseif ((int)($g['is_guest'] ?? 0) === 1 || (int)($g['is_system'] ?? 0) === 1) {
             flash('err', '系统自带用户组不可删除');
-        } elseif ((int)$g['is_default'] === 1) {
-            flash('err', '默认用户组不能删除，请先将其他用户组设为默认');
         } else {
             $st = $pdo->prepare('SELECT COUNT(*) FROM users WHERE group_id = ?');
             $st->execute([$id]);
@@ -152,7 +144,6 @@ if ($editId > 0 && !$editing) {
 }
 $modalOpen = $adding || (bool)$editing;
 $isGuestEdit = $editing && (int)($editing['is_guest'] ?? 0) === 1;
-$isDefaultEdit = $editing && (int)$editing['is_default'] === 1;
 
 if ($editing) {
     $raw = trim((string)$editing['allowed_cats']);
@@ -230,7 +221,6 @@ admin_header('用户组', 'groups.php');
         }
         $gIsGuest = (int)($g['is_guest'] ?? 0) === 1;
         $gIsSystem = (int)($g['is_system'] ?? 0) === 1;
-        $gIsDefault = (int)$g['is_default'] === 1;
         $gCount = (int)($userCounts[(int)$g['id']] ?? 0);
         ?>
         <tr>
@@ -240,7 +230,7 @@ admin_header('用户组', 'groups.php');
           <td><?= $gIsGuest ? '<span class="muted">未登录访客</span>' : $gCount ?></td>
           <td class="td-actions"><div class="ops">
             <a class="btn btn-ghost btn-xs" href="<?= e(admin_url('groups.php')) ?>?edit=<?= (int)$g['id'] ?>">编辑</a>
-            <?php if (!$gIsGuest && !$gIsSystem && !$gIsDefault): ?>
+            <?php if (!$gIsGuest && !$gIsSystem): ?>
             <button type="button" class="btn btn-danger btn-xs js-group-delete" data-id="<?= (int)$g['id'] ?>" data-name="<?= e($g['name']) ?>" data-count="<?= $gCount ?>">删除</button>
             <?php endif; ?>
           </div></td>
@@ -256,7 +246,7 @@ admin_header('用户组', 'groups.php');
   <div class="modal-card modal-card-xl group-modal-card">
     <div class="modal-head">
       <div>
-        <h3 id="group-modal-title"><?= $editing ? '编辑用户组「' . e($editing['name']) . '」' : '添加用户组' ?><?php if ($isGuestEdit): ?><span class="pill pill-purple group-title-tag">访客</span><?php elseif ($isDefaultEdit): ?><span class="pill pill-amber group-title-tag">默认用户组</span><?php endif; ?></h3>
+        <h3 id="group-modal-title"><?= $editing ? '编辑用户组「' . e($editing['name']) . '」' : '添加用户组' ?><?php if ($isGuestEdit): ?><span class="pill pill-purple group-title-tag">访客</span><?php endif; ?></h3>
       </div>
       <a class="modal-x" href="<?= e(admin_url('groups.php')) ?>" aria-label="关闭弹窗">×</a>
     </div>
@@ -276,12 +266,6 @@ admin_header('用户组', 'groups.php');
         </label>
         <small class="hint">勾选：未登录可浏览首页、分类、搜索、详情页；取消勾选：未登录访问内容页需先登录。</small>
       </div>
-      <?php else: ?>
-      <label class="check-line">
-        <input type="checkbox" name="is_default" value="1" <?= $editing && $isDefaultEdit ? 'checked' : '' ?> <?= $editing && $isDefaultEdit ? 'disabled' : '' ?>>
-        <span>设为默认用户组</span>
-      </label>
-      <?php if ($editing && $isDefaultEdit): ?><input type="hidden" name="is_default" value="1"><?php endif; ?>
       <?php endif; ?>
       <?php if ($editing): ?>
       <div class="field">
@@ -304,7 +288,7 @@ admin_header('用户组', 'groups.php');
           <?php endif; ?>
         </div>
         <?php if ($isGuestEdit): ?>
-        <small class="hint">访客即未登录用户。勾选分类：未登录可直接播放该分类（含子分类）的影片；未勾选分类：进入播放页需先登录。访客组为系统自带用户组，不可删除，也不能设为默认注册用户组。</small>
+        <small class="hint">访客即未登录用户。勾选分类：未登录可直接播放该分类（含子分类）的影片；未勾选分类：进入播放页需先登录。访客组为系统自带用户组，不可删除。</small>
         <?php else: ?>
         <small class="hint">默认全部勾选。取消勾选某个分类后，该用户组下的用户不可观看这个分类下的视频（首页 / 分类 / 搜索 / 详情 / 播放均会被过滤或拒绝）。</small>
         <?php endif; ?>

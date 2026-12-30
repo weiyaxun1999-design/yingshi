@@ -39,22 +39,13 @@ admin_header('采集中心', 'collect.php');
         <span>每类采集页数</span>
         <input type="number" id="collect-pages" value="2" min="0" max="2000" title="0 表示采集全部分页（谨慎）">
       </label>
-      <label class="inline-field">
-        <span>更新范围</span>
-        <select id="collect-hours" title="今日更新采集的时间范围">
-          <option value="24" selected>最近 24 小时</option>
-          <option value="72">最近 3 天</option>
-          <option value="168">最近 7 天</option>
-          <option value="720">最近 30 天</option>
-        </select>
-      </label>
-      <button type="button" class="btn btn-ghost btn-sm" id="btn-remote-search" title="用当前采集源按关键字搜索影片，结果可手动采集添加">搜索</button>
+      <button type="button" class="btn btn-accent btn-sm" id="btn-remote-search" title="用当前采集源按关键字搜索影片，结果可手动采集添加">手动搜索采集</button>
     </div>
     <div class="toolbar-actions">
       <button type="button" class="btn btn-ghost" id="btn-test-source" data-source-id="<?= $sid ?>">测试连接</button>
       <button type="button" class="btn btn-ghost" id="btn-automatch" data-source-id="<?= $sid ?>" title="只对尚未绑定的分类执行自动匹配，不会覆盖已有绑定">自动匹配未绑定</button>
       <button type="button" class="btn btn-ghost" onclick="copyText('<?= e(cron_url($sid, 24, 2)) ?>')" title="复制后粘贴到宝塔：计划任务 → 访问URL">复制订阅链接</button>
-      <button type="button" class="btn btn-primary" id="btn-collect-today" data-locked="<?= (int)$source['status'] !== 1 ? '1' : '0' ?>" <?= (int)$source['status'] !== 1 ? 'disabled' : '' ?>>采集今日更新</button>
+      <button type="button" class="btn btn-primary" id="btn-collect-today" data-locked="<?= (int)$source['status'] !== 1 ? '1' : '0' ?>" <?= (int)$source['status'] !== 1 ? 'disabled' : '' ?>>手动更新部分</button>
       <button type="button" class="btn btn-accent" id="btn-collect-all-cats" data-locked="<?= (int)$source['status'] !== 1 ? '1' : '0' ?>" <?= (int)$source['status'] !== 1 ? 'disabled' : '' ?> title="采集所有已绑定分类的全部分页（不限页数、不限数量）；未绑定分类不采集">一键采集全部</button>
       <button type="button" class="btn btn-danger" id="btn-stop" disabled>停止</button>
     </div>
@@ -71,12 +62,37 @@ admin_header('采集中心', 'collect.php');
       <span class="pill pill-blue" id="console-state">空闲</span>
     </div>
     <div class="console-log" id="console-log" aria-live="polite">
-      <div class="log-line sub">等待开始… 点击上方「采集今日更新」或「一键采集全部」。</div>
+      <div class="log-line sub">等待开始… 点击上方「手动更新部分」或「一键采集全部」。</div>
     </div>
     <div class="console-foot">
       <span class="muted small">提示：未绑定本地分类的远程分类一律不采集（导入时也会跳过）；分类绑定请在「采集源 → 编辑/绑定」中调整。</span>
     </div>
   </section>
+</div>
+
+<!-- 手动更新部分：采集时间范围二级弹窗 -->
+<div class="modal-mask" id="cu-modal" role="dialog" aria-modal="true" aria-labelledby="cu-title" hidden>
+  <div class="modal-card">
+    <div class="modal-head">
+      <div>
+        <h3 id="cu-title">手动更新部分</h3>
+      </div>
+      <button type="button" class="modal-x" id="cu-close" aria-label="关闭弹窗">×</button>
+    </div>
+    <div class="form-grid">
+      <label class="field"><span>采集时间范围</span>
+        <select id="cu-range">
+          <option value="168" data-label="7 天" selected>7 天</option>
+          <option value="720" data-label="30 天">30 天</option>
+          <option value="8760" data-label="1 年">1 年</option>
+        </select>
+      </label>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" id="cu-cancel">取消</button>
+        <button type="button" class="btn btn-primary" id="cu-start">开始采集</button>
+      </div>
+    </div>
+  </div>
 </div>
 
 <!-- 搜索采集源影片：二级弹窗 -->

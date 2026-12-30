@@ -236,57 +236,23 @@ foreach ($pdo->query('SELECT parent_id, COUNT(*) AS n FROM categories WHERE pare
 $cats = all_categories();
 admin_header('分类管理', 'categories.php');
 ?>
-<div class="bento bento-2col">
-  <section class="panel-card">
-    <div class="panel-card-head">
-      <h2>添加分类</h2>
-    </div>
-    <form method="post" action="<?= e(admin_url('categories.php')) ?>" class="form-grid">
-      <?= csrf_field() ?>
-      <input type="hidden" name="action" value="save">
-      <input type="hidden" name="id" value="0">
-      <label class="field"><span>分类名称</span><input type="text" name="name" value="" required maxlength="60" placeholder="例如：电影 / 连续剧 / 动漫"></label>
-      <div class="form-row-2">
-        <label class="field"><span>父级分类</span>
-          <select name="parent_id">
-            <?= category_options_html(0, '顶级分类', true) ?>
-          </select>
-        </label>
-        <label class="field"><span>排序（越小越靠前）</span><input type="number" name="sort" value="<?= $maxSort + 1 ?>"></label>
-      </div>
-      <div class="form-actions">
-        <button class="btn btn-primary" type="submit">添加分类</button>
-      </div>
-    </form>
-  </section>
-  <section class="panel-card">
-    <div class="panel-card-head"><h2>分类说明</h2></div>
-    <div class="guide-list">
-      <div class="guide-item"><span class="guide-num">1</span><div><strong>顶部导航</strong><p>顶部导航显示开关已移至「页面布局 → 顶部导航」统一管理（顶级分类与子分类均可显示）；排序值决定导航顺序。</p></div></div>
-      <div class="guide-item"><span class="guide-num">2</span><div><strong>同名复用</strong><p>不同采集源的同名分类会绑定到同一个本地分类，影片自动合并。</p></div></div>
-      <div class="guide-item"><span class="guide-num">3</span><div><strong>安全删除</strong><p>分类下存在影片或子分类时无法删除，避免误删数据。</p></div></div>
-      <div class="guide-item"><span class="guide-num">4</span><div><strong>归类迁移</strong><p>编辑分类把它的父级改为其他分类后，该分类及其所有子分类下的影视数据、采集源绑定会一并迁移到新的父分类。</p></div></div>
-    </div>
-  </section>
-</div>
-
-<section class="panel-card section-gap">
-  <div class="panel-card-head"><h2>全部分类</h2><span class="muted" id="cat-total">共 <?= count($cats) ?> 个</span></div>
+<section class="panel-card">
+  <div class="panel-card-head">
+    <h2>全部分类 <span class="muted" id="cat-total">共 <?= count($cats) ?> 个</span></h2>
+    <button type="button" class="btn btn-primary btn-sm" id="btn-add-cat">＋ 添加分类</button>
+  </div>
   <div class="table-wrap">
     <table class="table">
       <thead><tr><th>ID</th><th>分类名称</th><th>父级分类</th><th>排序</th><th>影片数</th><th class="th-actions">操作</th></tr></thead>
       <tbody>
       <?php
       // 按父子层级深度优先展示：所有子分类都紧跟在其父分类下面（多级子分类逐级缩进）
-      $renderCatRow = function (array $c, int $depth, int $tone = 1, bool $alt = false) use (&$renderCatRow, $counts, $directCounts, $bindCounts, $childCounts) {
+      $renderCatRow = function (array $c, int $depth, int $tone = 1) use (&$renderCatRow, $counts, $directCounts, $bindCounts, $childCounts) {
           $cid = (int)$c['id'];
           $pid = (int)$c['parent_id'];
           $navOn = (int)($c['is_nav'] ?? 1) === 1;
           $hasKids = !empty($c['children']);
           $rowClass = 'cat-row cat-tone-' . $tone . ' cat-d' . min($depth, 6);
-          if ($alt && $depth > 0) {
-              $rowClass .= ' cat-alt';
-          }
           if ($depth > 0) {
               $rowClass .= ' is-row-hidden';
           }
@@ -315,18 +281,48 @@ admin_header('分类管理', 'categories.php');
           <?php
           if ($hasKids) {
               foreach (array_values($c['children']) as $k => $ch) {
-                  $renderCatRow($ch, $depth + 1, $tone, ($k % 2) === 1);
+                  $renderCatRow($ch, $depth + 1, $tone);
               }
           }
       };
       foreach (array_values(category_tree()) as $rootIdx => $rootCat) {
-          $renderCatRow($rootCat, 0, ($rootIdx % 5) + 1, false);
+          $renderCatRow($rootCat, 0, ($rootIdx % 5) + 1);
       }
       ?>
       </tbody>
     </table>
   </div>
 </section>
+<!-- 添加分类：二级弹窗 -->
+<div class="modal-mask" id="cat-add-modal" role="dialog" aria-modal="true" aria-labelledby="cat-add-title" hidden>
+  <div class="modal-card modal-card-lg">
+    <div class="modal-head">
+      <div>
+        <h3 id="cat-add-title">添加分类</h3>
+      </div>
+      <button type="button" class="modal-x" id="cat-add-close" aria-label="关闭弹窗">×</button>
+    </div>
+    <form method="post" action="<?= e(admin_url('categories.php')) ?>" class="form-grid" id="cat-add-form">
+      <?= csrf_field() ?>
+      <input type="hidden" name="action" value="save">
+      <input type="hidden" name="id" value="0">
+      <label class="field"><span>分类名称</span><input type="text" name="name" id="cat-add-name" value="" required maxlength="60" placeholder="例如：电影 / 连续剧 / 动漫"></label>
+      <div class="form-row-2">
+        <label class="field"><span>父级分类</span>
+          <select name="parent_id" id="cat-add-parent">
+            <?= category_options_html(0, '顶级分类', true) ?>
+          </select>
+        </label>
+        <label class="field"><span>排序（越小越靠前）</span><input type="number" name="sort" id="cat-add-sort" value="<?= $maxSort + 1 ?>"></label>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" id="cat-add-cancel">取消</button>
+        <button type="submit" class="btn btn-primary">添加分类</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <!-- 编辑分类：二级弹窗 -->
 <div class="modal-mask" id="cat-edit-modal" hidden>
   <div class="modal-card modal-card-lg" role="dialog" aria-modal="true" aria-labelledby="cat-edit-title">

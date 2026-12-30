@@ -35,6 +35,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $wd = input_str('wd');
 $cat = input_int('cat');
 $src = input_int('src');
+$pf = preg_replace('/[^A-Za-z0-9_\-]/', '', input_str('pf'));
 $where = ['1 = 1'];
 $args = [];
 if ($wd !== '') {
@@ -49,6 +50,10 @@ if ($cat > 0) {
 if ($src > 0) {
     $where[] = 'v.source_id = ?';
     $args[] = $src;
+}
+if ($pf !== '') {
+    $where[] = 'FIND_IN_SET(?, REPLACE(v.play_from, \'$$$\', \',\')) > 0';
+    $args[] = $pf;
 }
 $whereSql = implode(' AND ', $where);
 $per = 20;
@@ -66,7 +71,8 @@ $st->execute($args);
 $list = $st->fetchAll();
 
 $sources = $pdo->query('SELECT id, name FROM sources ORDER BY id DESC')->fetchAll();
-$queryBase = array_filter(['p' => null, 'wd' => $wd, 'cat' => $cat ?: null, 'src' => $src ?: null]);
+$playSources = $pdo->query('SELECT code, name FROM play_sources ORDER BY sort DESC, id ASC')->fetchAll();
+$queryBase = array_filter(['p' => null, 'wd' => $wd, 'cat' => $cat ?: null, 'src' => $src ?: null, 'pf' => $pf !== '' ? $pf : null]);
 admin_header('视频库', 'videos.php');
 ?>
 <section class="panel-card">
@@ -79,14 +85,20 @@ admin_header('视频库', 'videos.php');
     <select name="cat">
       <?= category_options_html($cat, '全部分类', $cat === 0) ?>
     </select>
-    <select name="src">
-      <option value="0">全部来源</option>
+    <select name="src" class="filter-eq" title="按采集源筛选">
+      <option value="0">按采集源</option>
       <?php foreach ($sources as $s): ?>
         <option value="<?= (int)$s['id'] ?>" <?= $src === (int)$s['id'] ? 'selected' : '' ?>><?= e($s['name']) ?></option>
       <?php endforeach; ?>
     </select>
+    <select name="pf" class="filter-eq" title="按播放器筛选">
+      <option value="">按播放器</option>
+      <?php foreach ($playSources as $ps): ?>
+        <option value="<?= e($ps['code']) ?>" <?= $pf === (string)$ps['code'] ? 'selected' : '' ?>><?= e($ps['name']) ?>（<?= e($ps['code']) ?>）</option>
+      <?php endforeach; ?>
+    </select>
     <button class="btn btn-ghost btn-sm" type="submit">筛选</button>
-    <?php if ($wd !== '' || $cat > 0 || $src > 0): ?><a class="btn btn-ghost btn-sm" href="<?= e(admin_url('videos.php')) ?>">重置</a><?php endif; ?>
+    <?php if ($wd !== '' || $cat > 0 || $src > 0 || $pf !== ''): ?><a class="btn btn-ghost btn-sm" href="<?= e(admin_url('videos.php')) ?>">重置</a><?php endif; ?>
   </form>
 
   <?php if ($list): ?>

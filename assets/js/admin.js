@@ -487,6 +487,8 @@
     var running = false;
     var stopFlag = false;
     var totals = { added: 0, updated: 0, skipped: 0 };
+    var curHours = 24;
+    var curRangeLabel = '最近 24 小时';
 
     var log = function (msg, cls) {
       if (!logEl) return;
@@ -532,8 +534,7 @@
       while (true) {
         if (stopFlag) { log('⏹ 已手动停止', 'warn'); break; }
         var r;
-        var hv = document.getElementById('collect-hours');
-        var hours = hv ? parseInt(hv.value, 10) || 24 : 24;
+        var hours = curHours || 24;
         try {
           r = await post('collect', { source_id: sourceId, mode: mode, t: t || '', pg: pg, h: hours });
         } catch (e) {
@@ -568,12 +569,14 @@
       log('— 本次合计：新增 ' + totals.added + ' · 更新 ' + totals.updated + ' · 跳过 ' + totals.skipped + ' —', 'head');
     };
 
-    var runToday = async function () {
+    var runToday = async function (hours) {
       if (running) return;
+      curHours = parseInt(hours, 10) || 168;
+      curRangeLabel = curHours === 168 ? '最近 7 天' : (curHours === 720 ? '最近 30 天' : (curHours === 8760 ? '最近 1 年' : '最近 ' + curHours + ' 小时'));
       resetRun();
       setRunning(true);
-      log('采集源 #' + sourceId + ' · 采集更新（最近 ' + ((document.getElementById('collect-hours') || {}).value || 24) + ' 小时）', 'sub');
-      await collectLoop('today', '', getMaxPages(), '近期更新');
+      log('采集源 #' + sourceId + ' · 手动更新部分（' + curRangeLabel + '）', 'sub');
+      await collectLoop('today', '', getMaxPages(), '手动更新部分（' + curRangeLabel + '）');
       finishRun();
     };
     var runCategory = async function (t, name, btn) {
@@ -715,7 +718,35 @@
       });
     };
 
-    if (btnToday) btnToday.addEventListener('click', runToday);
+    /* 手动更新部分：二级弹窗选择采集时间范围（7 天 / 30 天 / 1 年） */
+    var cuModal = document.getElementById('cu-modal');
+    var cuRange = document.getElementById('cu-range');
+    var cuStart = document.getElementById('cu-start');
+    var cuCloseFn = function () { if (cuModal) { cuModal.hidden = true; } document.body.classList.remove('modal-open'); };
+    var cuOpenFn = function () {
+      if (!cuModal || running) return;
+      if (cuRange) { cuRange.value = '168'; }
+      cuModal.hidden = false;
+      document.body.classList.add('modal-open');
+    };
+    if (btnToday && cuModal) {
+      btnToday.addEventListener('click', cuOpenFn);
+    } else if (btnToday) {
+      btnToday.addEventListener('click', function () { runToday(168); });
+    }
+    if (cuModal) {
+      if (document.getElementById('cu-close')) { document.getElementById('cu-close').addEventListener('click', cuCloseFn); }
+      if (document.getElementById('cu-cancel')) { document.getElementById('cu-cancel').addEventListener('click', cuCloseFn); }
+      cuModal.addEventListener('click', function (e) { if (e.target === cuModal) { cuCloseFn(); } });
+      document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !cuModal.hidden) { cuCloseFn(); } });
+      if (cuStart) {
+        cuStart.addEventListener('click', function () {
+          var h = cuRange ? parseInt(cuRange.value, 10) || 168 : 168;
+          cuCloseFn();
+          runToday(h);
+        });
+      }
+    }
     if (btnAll) btnAll.addEventListener('click', runAllCategories);
     if (btnStop) btnStop.addEventListener('click', function () {
       if (bgTask && bgHadActive && (bgTask.status === 'running' || bgTask.status === 'stopping')) {
@@ -1171,8 +1202,10 @@
       cePickHide();
       if (cePickInput) { try { cePickInput.blur(); } catch (e) {} }
     };
-    document.querySelectorAll('.js-cat-edit').forEach(function (btn) {
-      btn.addEventListener('click', function () { ceOpen(btn); });
+    // 事件委托：列表 tbody 原地刷新后，新行的「编辑」按钮依然可用
+    document.addEventListener('click', function (e) {
+      var btn = e.target && e.target.closest ? e.target.closest('.js-cat-edit') : null;
+      if (btn) { ceOpen(btn); }
     });
     if (ceClose) ceClose.addEventListener('click', ceCloseFn);
     if (ceCancel) ceCancel.addEventListener('click', ceCloseFn);
@@ -1215,158 +1248,68 @@
             return;
           }
           var c = r.cat;
-          var editBtn = document.querySelector('.js-cat-edit[data-id="' + c.id + '"]');
-          var row = editBtn ? editBtn.closest('tr') : null;
-          if (row) {
-            var oldParent = parseInt((editBtn.dataset || {}).parent || '0', 10) || 0;
-            var newParent = parseInt(c.parent_id, 10) || 0;
-            // 分类名称 + 层级缩进
-            var newDepth = parseInt(c.depth, 10) || 0;
-            row.dataset.depth = String(newDepth);
-            var nameTd = row.children[1];
-            if (nameTd) {
-              // 保留树形折叠箭头（有子分类的行）或无子分类的占位
-              var keepToggle = nameTd.querySelector('.js-cat-toggle');
-              var keepSpace = nameTd.querySelector('.cat-toggle-space');
-              nameTd.textContent = '';
-              if (newParent > 0) {
-                var ind = document.createElement('span');
-                ind.className = 'tree-indent';
-                ind.style.marginLeft = (Math.max(0, newDepth - 1) * 18) + 'px';
-                ind.textContent = '└';
-                nameTd.appendChild(ind);
-              }
-              if (keepToggle) { nameTd.appendChild(keepToggle); } else if (keepSpace) { nameTd.appendChild(keepSpace); }
-              var st = document.createElement('strong');
-              st.textContent = c.name;
-              nameTd.appendChild(st);
+          // 编辑保存后与服务端保持一致：重新拉取当前列表 HTML 原地替换 tbody（行位置、父级名称、影片数、折叠箭头全部同步），
+          // 不改地址、不重载页面，滚动位置/锚点保持不变
+          var findCatBody = function (root) {
+            var bodies = root.querySelectorAll('table.table tbody');
+            for (var i = 0; i < bodies.length; i++) {
+              if (bodies[i].querySelector('tr[data-cat-id]')) { return bodies[i]; }
             }
-            row.dataset.parentId = String(newParent);
-            // 父级分类
-            var parentTd = row.children[2];
-            if (parentTd) {
-              parentTd.textContent = '';
-              if (newParent > 0) {
-                parentTd.textContent = c.parent_name || '';
-              } else {
-                var muted = document.createElement('span');
-                muted.className = 'cat-top-label';
-                muted.textContent = '顶级';
-                parentTd.appendChild(muted);
-              }
-            }
-            // 排序（列：ID / 分类名称 / 父级分类 / 排序 / 影片数 / 操作）
-            if (row.children[3]) { row.children[3].textContent = c.sort; }
-            // 更新按钮数据集
-            editBtn.dataset.name = c.name;
-            editBtn.dataset.parent = String(newParent);
-            editBtn.dataset.sort = String(c.sort);
-            editBtn.dataset.isNav = String(c.is_nav);
-            var delBtn = row.querySelector('.js-cat-del');
-            if (delBtn) { delBtn.dataset.name = c.name; }
-            // 若父级发生变化，更新新旧父分类的子分类计数，并把该行移动到新父分类下面（保持树形展示）
-            if (oldParent !== newParent) {
-              var tbody = row.parentNode;
-              if (tbody) {
-                var allEdit = Array.prototype.slice.call(tbody.querySelectorAll('.js-cat-edit'));
-                var childMap = {};
-                allEdit.forEach(function (eb) {
-                  var pid = String(eb.dataset.parent || '0');
-                  if (!childMap[pid]) childMap[pid] = [];
-                  childMap[pid].push(eb.dataset.id);
-                });
-                var collectDesc = function (id) {
-                  var out = [];
-                  (childMap[id] || []).forEach(function (ch) {
-                    var chRow = tbody.querySelector('tr[data-cat-id="' + ch + '"]');
-                    if (chRow) out.push(chRow);
-                    out = out.concat(collectDesc(ch));
-                  });
-                  return out;
-                };
-                var desc = collectDesc(String(c.id));
-                var block = [row].concat(desc);
-                var moveBlock = function (refNode) {
-                  block.forEach(function (n) { tbody.insertBefore(n, refNode || null); });
-                };
-                if (newParent > 0) {
-                  var parentRow = tbody.querySelector('tr[data-cat-id="' + newParent + '"]');
-                  if (parentRow) {
-                    // 让子分类排在所有兄弟之后，优先按排序值插入
-                    var siblings = Array.prototype.slice.call(tbody.querySelectorAll('tr[data-cat-id]')).filter(function (r) {
-                      var eb = r.querySelector('.js-cat-edit');
-                      return eb && String(eb.dataset.parent) === String(newParent) && block.indexOf(r) < 0;
-                    });
-                    var insertBeforeRow = null;
-                    for (var si = 0; si < siblings.length; si++) {
-                      var seb = siblings[si].querySelector('.js-cat-edit');
-                      if ((parseInt(seb.dataset.sort || '0', 10) || 0) > (parseInt(c.sort, 10) || 0)) { insertBeforeRow = siblings[si]; break; }
-                    }
-                    if (insertBeforeRow) {
-                      moveBlock(insertBeforeRow);
-                    } else {
-                      var lastSib = siblings.length ? siblings[siblings.length - 1] : parentRow;
-                      // 若兄弟有子分类，插到该兄弟子树末尾
-                      var lastSibDesc = lastSib === parentRow ? [] : collectDesc(lastSib.querySelector('.js-cat-edit').dataset.id);
-                      var lastNode = lastSibDesc.length ? lastSibDesc[lastSibDesc.length - 1] : lastSib;
-                      if (lastNode.parentNode === tbody) { moveBlock(lastNode.nextSibling); }
-                    }
-                  }
-                } else {
-                  // 变为顶级分类：按 sort 插入到合适位置（所有顶级及其子树之后）
-                  var roots = Array.prototype.slice.call(tbody.querySelectorAll('tr[data-cat-id]')).filter(function (r) {
-                    var eb = r.querySelector('.js-cat-edit');
-                    return eb && String(eb.dataset.parent) === '0' && block.indexOf(r) < 0;
-                  });
-                  var beforeRoot = null;
-                  for (var ri = 0; ri < roots.length; ri++) {
-                    var reb = roots[ri].querySelector('.js-cat-edit');
-                    if ((parseInt(reb.dataset.sort || '0', 10) || 0) > (parseInt(c.sort, 10) || 0)) { beforeRoot = roots[ri]; break; }
-                  }
-                  if (beforeRoot) { moveBlock(beforeRoot); } else { moveBlock(null); }
-                }
-              }
-              if (oldParent > 0) {
-                var oldPBtn = document.querySelector('.js-cat-del[data-id="' + oldParent + '"]');
-                if (oldPBtn) { oldPBtn.dataset.children = String(Math.max(0, (parseInt(oldPBtn.dataset.children || '0', 10) || 0) - 1)); }
-              }
-              if (newParent > 0) {
-                var newPBtn = document.querySelector('.js-cat-del[data-id="' + newParent + '"]');
-                if (newPBtn) { newPBtn.dataset.children = String((parseInt(newPBtn.dataset.children || '0', 10) || 0) + 1); }
-                // 移动到新父分类后自动展开新父分类，避免刚移动的行被折叠隐藏看不到
-                var newPTgl = document.querySelector('.js-cat-toggle[data-id="' + newParent + '"]');
-                if (newPTgl && newPTgl.getAttribute('aria-expanded') !== 'true') {
-                  newPTgl.setAttribute('aria-expanded', 'true');
-                  newPTgl.setAttribute('aria-label', '收起子分类');
-                }
-              }
-            }
-          }
-          // 若分类被移动到其他分类的下级：服务端已把该分类（含子分类）的影视数据迁移到新父分类，这里原地刷新受影响的影片数列
-          if (r.counts) {
-            Object.keys(r.counts).forEach(function (cid) {
-              var tr = document.querySelector('tr[data-cat-id="' + cid + '"]');
-              if (!tr) return;
-              if (tr.children[4]) { tr.children[4].textContent = r.counts[cid]; }
-              var db = tr.querySelector('.js-cat-del');
-              if (db) {
-                var dv = (r.direct_counts && r.direct_counts[cid] !== undefined) ? r.direct_counts[cid] : r.counts[cid];
-                db.dataset.videos = String(dv);
-              }
+            return null;
+          };
+          var curBody = findCatBody(document);
+          var expandedOpen = {};
+          if (curBody) {
+            Array.prototype.forEach.call(curBody.querySelectorAll('.js-cat-toggle[aria-expanded="true"]'), function (b) {
+              if (b.dataset.id) { expandedOpen[b.dataset.id] = true; }
             });
           }
-          if (r.bind_counts) {
-            Object.keys(r.bind_counts).forEach(function (cid) {
-              var tr = document.querySelector('tr[data-cat-id="' + cid + '"]');
-              if (!tr) return;
-              var db = tr.querySelector('.js-cat-del');
-              if (db) { db.dataset.bindings = String(r.bind_counts[cid]); }
+          var scrollY = window.scrollY;
+          fetch(window.location.href, {
+            credentials: 'same-origin',
+            headers: { 'X-Requested-With': 'XMLHttpRequest' }
+          }).then(function (res) {
+            if (!res.ok) { throw new Error('列表刷新失败'); }
+            return res.text();
+          }).then(function (html) {
+            var doc = new DOMParser().parseFromString(html, 'text/html');
+            var newBody = findCatBody(doc);
+            var bodyNow = findCatBody(document);
+            if (!newBody || !bodyNow) { throw new Error('列表刷新失败'); }
+            bodyNow.innerHTML = newBody.innerHTML;
+            // 恢复刷新前已展开的分类
+            Object.keys(expandedOpen).forEach(function (id) {
+              var tgl = bodyNow.querySelector('.js-cat-toggle[data-id="' + id + '"]');
+              if (tgl) { tgl.setAttribute('aria-expanded', 'true'); tgl.setAttribute('aria-label', '收起子分类'); }
             });
-          }
-          if (window.ysApplyCatTree) { window.ysApplyCatTree(); }
-          if (window.ysApplyCatColors) { window.ysApplyCatColors(); }
-          ceCloseFn();
-          showToast('✔ ' + r.msg, true);
+            // 自动展开被编辑分类的新父级链路，确保移动后的行可见
+            var rowNow = bodyNow.querySelector('tr[data-cat-id="' + c.id + '"]');
+            if (rowNow) {
+              var pid = rowNow.dataset.parentId || '0';
+              var guard = 0;
+              while (pid && pid !== '0' && guard++ < 100) {
+                var ptgl = bodyNow.querySelector('.js-cat-toggle[data-id="' + pid + '"]');
+                if (ptgl) { ptgl.setAttribute('aria-expanded', 'true'); ptgl.setAttribute('aria-label', '收起子分类'); }
+                var prow = bodyNow.querySelector('tr[data-cat-id="' + pid + '"]');
+                pid = prow ? (prow.dataset.parentId || '0') : '0';
+              }
+            }
+            var newTotal = doc.querySelector('#cat-total');
+            var curTotal = document.querySelector('#cat-total');
+            if (newTotal && curTotal) { curTotal.textContent = newTotal.textContent; }
+            if (window.ysApplyCatTree) { window.ysApplyCatTree(); }
+            if (window.ysApplyCatColors) { window.ysApplyCatColors(); }
+            // 保持页面锚点/滚动位置不变
+            if (typeof scrollY === 'number') { try { window.scrollTo(0, scrollY); } catch (e) {} }
+            ceCloseFn();
+            showToast('✔ ' + (r.msg || '分类已更新'), true);
+          }).catch(function (err) {
+            // 服务端已保存成功，只是原地刷新列表失败：记录滚动位置后整页重载兜底
+            try { if (window.rememberAdminScroll) { window.rememberAdminScroll(); } } catch (e) {}
+            showToast('✖ ' + ((err && err.message) || '列表刷新失败，正在重新加载'), false);
+            ceCloseFn();
+            setTimeout(function () { location.reload(); }, 700);
+          });
         }).catch(function (err) {
           showToast('✖ ' + err.message, false);
         }).finally(function () {
@@ -1452,8 +1395,10 @@
     }
     function cdClose() { catDelModal.hidden = true; cdCur = null; }
 
-    document.querySelectorAll('.js-cat-del').forEach(function (btn) {
-      btn.addEventListener('click', function () { cdOpen(btn); });
+    // 事件委托：列表 tbody 原地刷新后，新行的「删除」按钮依然可用
+    document.addEventListener('click', function (e) {
+      var btn = e.target && e.target.closest ? e.target.closest('.js-cat-del') : null;
+      if (btn) { cdOpen(btn); }
     });
     cdRadios.forEach(function (r) { r.addEventListener('change', cdSync); });
     cdTargetSel.addEventListener('change', cdSync);
@@ -2269,15 +2214,14 @@ document.addEventListener('click', function (e) {
         childrenMap[pid].push(r);
       }
     });
-    var walk = function (r, tone, depth, alt) {
+    var walk = function (r, tone, depth) {
       r.classList.add('cat-tone-' + tone, 'cat-d' + Math.min(depth, 6));
-      if (alt && depth > 0) { r.classList.add('cat-alt'); }
-      (childrenMap[r.dataset.catId] || []).forEach(function (ch, i) {
-        walk(ch, tone, depth + 1, (i % 2) === 1);
+      (childrenMap[r.dataset.catId] || []).forEach(function (ch) {
+        walk(ch, tone, depth + 1);
       });
     };
     roots.forEach(function (r, idx) {
-      walk(r, (idx % 5) + 1, 0, false);
+      walk(r, (idx % 5) + 1, 0);
     });
   };
   window.ysApplyCatColors = applyColors;
@@ -2452,6 +2396,25 @@ document.addEventListener('click', function (e) {
       body: fd.toString()
     }).then(function (res) { return res.json(); });
   };
+  // 强制下线后刷新列表（登录设备数 / 登录到期 / 顶部当前在线）
+  var refreshUserList = function () {
+    fetch(location.href, {
+      credentials: 'same-origin',
+      headers: { 'X-Requested-With': 'XMLHttpRequest' }
+    }).then(function (res) { return res.ok ? res.text() : ''; }).then(function (html) {
+      if (!html) return;
+      var doc = new DOMParser().parseFromString(html, 'text/html');
+      var curTable = document.querySelector('.table-wrap tbody');
+      var newTable = doc.querySelector('.table-wrap tbody');
+      if (curTable && newTable) { curTable.innerHTML = newTable.innerHTML; }
+      var curBento = document.querySelector('.bento-dash');
+      var newBento = doc.querySelector('.bento-dash');
+      if (curBento && newBento) { curBento.innerHTML = newBento.innerHTML; }
+      var curHead = document.querySelector('.panel-card-head h2 .muted');
+      var newHead = doc.querySelector('.panel-card-head h2 .muted');
+      if (curHead && newHead) { curHead.textContent = newHead.textContent; }
+    }).catch(function () {});
+  };
   var loadSessions = function () {
     if (!curUser) return;
     showEmpty('加载中…');
@@ -2504,6 +2467,7 @@ document.addEventListener('click', function (e) {
             if (r && r.ok) {
               toast('✔ ' + (r.msg || '该设备已下线'), true);
               loadSessions();
+              refreshUserList();
             } else {
               toast('✖ ' + ((r && r.msg) || '下线失败'), false);
               btn.disabled = false;
@@ -2542,6 +2506,7 @@ document.addEventListener('click', function (e) {
         if (r && r.ok) {
           toast('✔ ' + (r.msg || '已全部下线'), true);
           loadSessions();
+          refreshUserList();
         } else {
           kickAllBtn.disabled = false;
           toast('✖ ' + ((r && r.msg) || '操作失败'), false);
@@ -2796,3 +2761,550 @@ document.addEventListener('click', function (e) {
   if (nextBtn) nextBtn.addEventListener('click', function () { if (state.page < state.pagecount) doSearch(state.page + 1); });
 })();
 
+/* 用户编辑：用户名 / 密码 二级弹窗修改 */
+(function () {
+  var renameModal = document.getElementById('ue-rename-modal');
+  var pwdModal = document.getElementById('ue-pwd-modal');
+  if (!renameModal && !pwdModal) return;
+  var open = function (m) {
+    if (!m) return;
+    m.hidden = false;
+    document.body.classList.add('modal-open');
+  };
+  var closeAll = function () {
+    [renameModal, pwdModal].forEach(function (m) { if (m) { m.hidden = true; } });
+    document.body.classList.remove('modal-open');
+    if (/[?&]modal=(rename|password)/.test(location.search)) {
+      try {
+        var id = new URLSearchParams(location.search).get('id');
+        history.replaceState(null, '', location.pathname + (id ? '?id=' + encodeURIComponent(id) : ''));
+      } catch (e) {}
+    }
+  };
+  var btnName = document.getElementById('btn-edit-username');
+  if (btnName) {
+    btnName.addEventListener('click', function () {
+      open(renameModal);
+      var input = renameModal.querySelector('input[name=username]');
+      if (input) {
+        input.value = '';
+        setTimeout(function () { try { input.focus(); } catch (e) {} }, 40);
+      }
+    });
+  }
+  var btnPwd = document.getElementById('btn-edit-password');
+  if (btnPwd) {
+    btnPwd.addEventListener('click', function () {
+      open(pwdModal);
+      var input = pwdModal.querySelector('input[name=new_password]');
+      if (input) {
+        input.value = '';
+        setTimeout(function () { try { input.focus(); } catch (e) {} }, 40);
+      }
+    });
+  }
+  document.querySelectorAll('[data-ue-close]').forEach(function (b) { b.addEventListener('click', closeAll); });
+  [renameModal, pwdModal].forEach(function (m) {
+    if (!m) return;
+    m.addEventListener('click', function (e) { if (e.target === m) closeAll(); });
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && ((renameModal && !renameModal.hidden) || (pwdModal && !pwdModal.hidden))) closeAll();
+  });
+  // 校验失败回跳时自动重新打开对应弹窗
+  var m = /[?&]modal=(rename|password)/.exec(location.search);
+  if (m) { open(m[1] === 'rename' ? renameModal : pwdModal); }
+})();
+
+/* 用户编辑：账号到期时间快捷操作（添加1年 / 立即到期），操作后即时反馈并立即生效 */
+(function () {
+  var extBtn = document.getElementById('btn-exp-extend');
+  var nowBtn = document.getElementById('btn-exp-now');
+  var input = document.getElementById('ue-expires');
+  var mainForm = document.getElementById('ue-main-form');
+  if (!extBtn || !nowBtn || !input || !mainForm) return;
+  var csrf = window.__ADMIN_CSRF__ || '';
+  var toastTimer = null;
+  var toast = function (msg, ok) {
+    var el = document.querySelector('.toast');
+    if (!el) { el = document.createElement('div'); document.body.appendChild(el); }
+    el.textContent = msg;
+    el.className = 'toast show ' + (ok ? 'ok' : 'err');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.classList.remove('show'); }, 3200);
+  };
+  var run = function (action, btn) {
+    var btn2 = action === 'extend_year' ? nowBtn : extBtn;
+    btn.disabled = true; btn2.disabled = true;
+    var oldText = btn.textContent;
+    btn.textContent = '处理中…';
+    var fd = new URLSearchParams();
+    fd.append('_token', csrf);
+    fd.append('action', action);
+    fetch(mainForm.action, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+        'X-CSRF-Token': csrf,
+        'X-Requested-With': 'XMLHttpRequest',
+        'Accept': 'application/json'
+      },
+      body: fd.toString()
+    }).then(function (res) { return res.json(); }).then(function (j) {
+      if (j && j.ok) {
+        if (j.expires_value) { input.value = j.expires_value; }
+        var meta = document.getElementById('ue-meta-expires');
+        if (meta && j.meta_text) { meta.textContent = j.meta_text; }
+        if (j.kicked) {
+          var pill = document.getElementById('ue-online-pill');
+          if (pill) { pill.textContent = '0 台在线'; }
+        }
+        toast('✔ ' + (j.msg || '操作成功'), true);
+      } else {
+        toast('✖ ' + ((j && j.msg) || '操作失败'), false);
+      }
+    }).catch(function () {
+      toast('✖ 网络异常，操作失败', false);
+    }).finally(function () {
+      btn.disabled = false; btn2.disabled = false;
+      btn.textContent = oldText;
+    });
+  };
+  extBtn.addEventListener('click', function () { run('extend_year', extBtn); });
+  nowBtn.addEventListener('click', function () { run('expire_now', nowBtn); });
+})();
+
+/* 分类管理：添加分类二级弹窗（AJAX 保存后原地刷新列表，保持页面锚点/滚动位置） */
+(function () {
+  var modal = document.getElementById('cat-add-modal');
+  if (!modal) return;
+  var form = document.getElementById('cat-add-form');
+  var nameEl = document.getElementById('cat-add-name');
+  var parentEl = document.getElementById('cat-add-parent');
+  var sortEl = document.getElementById('cat-add-sort');
+  var openBtn = document.getElementById('btn-add-cat');
+  var closeBtn = document.getElementById('cat-add-close');
+  var cancelBtn = document.getElementById('cat-add-cancel');
+  var defaultSort = sortEl ? (sortEl.defaultValue || sortEl.value || '0') : '0';
+  var pageCsrf = window.__ADMIN_CSRF__ || '';
+  var toastTimer = null;
+  var showToast = function (msg, ok) {
+    var el = document.querySelector('.toast');
+    if (!el) { el = document.createElement('div'); document.body.appendChild(el); }
+    el.textContent = msg;
+    el.className = 'toast show ' + (ok ? 'ok' : 'err');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.classList.remove('show'); }, 3200);
+  };
+  var isOpen = function () { return !modal.hidden; };
+  var open = function () {
+    if (form) { form.reset(); }
+    if (parentEl) { parentEl.value = '0'; }
+    if (sortEl) { sortEl.value = defaultSort; }
+    if (form) {
+      var addBtn = form.querySelector('button[type="submit"]');
+      if (addBtn) { addBtn.disabled = false; addBtn.textContent = '添加分类'; }
+    }
+    modal.hidden = false;
+    document.body.classList.add('modal-open');
+    setTimeout(function () { try { if (nameEl) { nameEl.focus(); } } catch (e) {} }, 40);
+  };
+  var close = function () {
+    modal.hidden = true;
+    document.body.classList.remove('modal-open');
+  };
+  if (openBtn) { openBtn.addEventListener('click', open); }
+  if (closeBtn) { closeBtn.addEventListener('click', close); }
+  if (cancelBtn) { cancelBtn.addEventListener('click', close); }
+  modal.addEventListener('click', function (e) { if (e.target === modal) { close(); } });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && isOpen()) { close(); } });
+  if (!form) return;
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var nm = (nameEl && nameEl.value || '').trim();
+    if (!nm) { showToast('请填写分类名称', false); if (nameEl) { nameEl.focus(); } return; }
+    var submitBtn = form.querySelector('button[type="submit"]');
+    var oldLabel = submitBtn ? submitBtn.textContent : '';
+    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = '添加中…'; }
+    var tokenInput = form.querySelector('input[name="_token"]');
+    var body = new URLSearchParams();
+    body.append('_token', tokenInput ? tokenInput.value : pageCsrf);
+    body.append('action', 'save');
+    body.append('id', '0');
+    body.append('name', nm);
+    body.append('parent_id', parentEl ? parentEl.value : '0');
+    body.append('sort', sortEl && sortEl.value !== '' ? sortEl.value : '0');
+    var scrollY = window.scrollY;
+    fetch(form.getAttribute('action') || window.location.pathname, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+        'X-CSRF-Token': pageCsrf,
+        'X-Requested-With': 'XMLHttpRequest',
+        'Accept': 'application/json'
+      },
+      body: body.toString()
+    }).then(function (res) {
+      return res.text().then(function (text) {
+        var data;
+        try { data = JSON.parse(text); } catch (ex) { throw new Error('服务器返回异常：' + text.slice(0, 80)); }
+        if (!res.ok && data && data.msg) { throw new Error(data.msg); }
+        return data;
+      });
+    }).then(function (r) {
+      if (!r || !r.ok || !r.cat) {
+        showToast('✖ ' + ((r && r.msg) || '添加失败'), false);
+        if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = oldLabel; }
+        return;
+      }
+      var c = r.cat;
+      var findCatBody = function (root) {
+        var bodies = root.querySelectorAll('table.table tbody');
+        for (var i = 0; i < bodies.length; i++) {
+          if (bodies[i].querySelector('tr[data-cat-id]')) { return bodies[i]; }
+        }
+        return null;
+      };
+      var curBody = findCatBody(document);
+      var expandedOpen = {};
+      if (curBody) {
+        Array.prototype.forEach.call(curBody.querySelectorAll('.js-cat-toggle[aria-expanded="true"]'), function (b) {
+          if (b.dataset.id) { expandedOpen[b.dataset.id] = true; }
+        });
+      }
+      fetch(window.location.href, {
+        credentials: 'same-origin',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' }
+      }).then(function (res2) {
+        if (!res2.ok) { throw new Error('列表刷新失败'); }
+        return res2.text();
+      }).then(function (html) {
+        var doc = new DOMParser().parseFromString(html, 'text/html');
+        var newBody = findCatBody(doc);
+        var bodyNow = findCatBody(document);
+        if (!newBody || !bodyNow) { throw new Error('列表刷新失败'); }
+        bodyNow.innerHTML = newBody.innerHTML;
+        Object.keys(expandedOpen).forEach(function (id) {
+          var tgl = bodyNow.querySelector('.js-cat-toggle[data-id="' + id + '"]');
+          if (tgl) { tgl.setAttribute('aria-expanded', 'true'); tgl.setAttribute('aria-label', '收起子分类'); }
+        });
+        // 自动展开新分类的父级链路，确保新行可见
+        var rowNow = bodyNow.querySelector('tr[data-cat-id="' + c.id + '"]');
+        if (rowNow) {
+          var pid = rowNow.dataset.parentId || '0';
+          var guard = 0;
+          while (pid && pid !== '0' && guard++ < 100) {
+            var ptgl = bodyNow.querySelector('.js-cat-toggle[data-id="' + pid + '"]');
+            if (ptgl) { ptgl.setAttribute('aria-expanded', 'true'); ptgl.setAttribute('aria-label', '收起子分类'); }
+            var prow = bodyNow.querySelector('tr[data-cat-id="' + pid + '"]');
+            pid = prow ? (prow.dataset.parentId || '0') : '0';
+          }
+        }
+        var newTotal = doc.querySelector('#cat-total');
+        var curTotal = document.querySelector('#cat-total');
+        if (newTotal && curTotal) { curTotal.textContent = newTotal.textContent; }
+        if (window.ysApplyCatTree) { window.ysApplyCatTree(); }
+        if (window.ysApplyCatColors) { window.ysApplyCatColors(); }
+        if (typeof scrollY === 'number') { try { window.scrollTo(0, scrollY); } catch (e2) {} }
+        close();
+        showToast('✔ ' + (r.msg || '分类已添加'), true);
+      }).catch(function (err) {
+        try { if (window.rememberAdminScroll) { window.rememberAdminScroll(); } } catch (e3) {}
+        showToast('✖ ' + ((err && err.message) || '列表刷新失败，正在重新加载'), false);
+        close();
+        setTimeout(function () { location.reload(); }, 700);
+      });
+    }).catch(function (err) {
+      showToast('✖ ' + err.message, false);
+      if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = oldLabel; }
+    });
+  });
+})();
+
+/* 播放器管理：添加 / 编辑播放器二级弹窗（AJAX 保存，原地刷新列表并保持页面锚点） */
+(function () {
+  var modal = document.getElementById('player-modal');
+  if (!modal) return;
+  var form = document.getElementById('player-form');
+  var titleEl = document.getElementById('player-modal-title');
+  var idEl = document.getElementById('player-form-id');
+  var codeEl = document.getElementById('player-form-code');
+  var nameEl = document.getElementById('player-form-name');
+  var sortEl = document.getElementById('player-form-sort');
+  var statusEl = document.getElementById('player-form-status');
+  var submitEl = document.getElementById('player-form-submit');
+  var openBtn = document.getElementById('btn-add-player');
+  var closeBtn = document.getElementById('player-modal-close');
+  var cancelBtn = document.getElementById('player-modal-cancel');
+  var pageCsrf = window.__ADMIN_CSRF__ || '';
+  var toastTimer = null;
+  var toast = function (msg, ok) {
+    var el = document.querySelector('.toast');
+    if (!el) { el = document.createElement('div'); document.body.appendChild(el); }
+    el.textContent = msg;
+    el.className = 'toast show ' + (ok ? 'ok' : 'err');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.classList.remove('show'); }, 3200);
+  };
+  var openModal = function (data) {
+    if (form) { form.reset(); }
+    var isEdit = !!(data && data.id && String(data.id) !== '0');
+    if (idEl) { idEl.value = isEdit ? String(data.id) : '0'; }
+    if (codeEl) { codeEl.value = isEdit ? (data.code || '') : ''; }
+    if (nameEl) { nameEl.value = isEdit ? (data.name || '') : ''; }
+    if (sortEl) { sortEl.value = isEdit ? (data.sort == null ? '50' : String(data.sort)) : '50'; }
+    if (statusEl) { statusEl.value = isEdit ? String(data.status == null ? 1 : data.status) : '1'; }
+    if (titleEl) { titleEl.textContent = isEdit ? '编辑播放器' : '添加播放器'; }
+    if (submitEl) { submitEl.disabled = false; submitEl.textContent = isEdit ? '保存修改' : '添加播放器'; }
+    modal.hidden = false;
+    document.body.classList.add('modal-open');
+    setTimeout(function () { try { if (codeEl) { codeEl.focus(); } } catch (e) {} }, 40);
+  };
+  var closeModal = function () {
+    modal.hidden = true;
+    document.body.classList.remove('modal-open');
+  };
+  if (openBtn) { openBtn.addEventListener('click', function () { openModal(null); }); }
+  document.addEventListener('click', function (e) {
+    var btn = e.target && e.target.closest ? e.target.closest('.js-player-edit') : null;
+    if (!btn) return;
+    openModal({
+      id: btn.getAttribute('data-id') || '0',
+      code: btn.getAttribute('data-code') || '',
+      name: btn.getAttribute('data-name') || '',
+      sort: btn.getAttribute('data-sort') || '50',
+      status: btn.getAttribute('data-status') || '1'
+    });
+  });
+  if (closeBtn) { closeBtn.addEventListener('click', closeModal); }
+  if (cancelBtn) { cancelBtn.addEventListener('click', closeModal); }
+  modal.addEventListener('click', function (e) { if (e.target === modal) { closeModal(); } });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !modal.hidden) { closeModal(); } });
+  if (!form) return;
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var code = (codeEl && codeEl.value || '').trim();
+    var name = (nameEl && nameEl.value || '').trim();
+    if (!code || !name) { toast('播放器编码和名称不能为空', false); return; }
+    var oldLabel = submitEl ? submitEl.textContent : '';
+    if (submitEl) { submitEl.disabled = true; submitEl.textContent = '保存中…'; }
+    var tokenInput = form.querySelector('input[name="_token"]');
+    var body = new URLSearchParams();
+    body.append('_token', tokenInput ? tokenInput.value : pageCsrf);
+    body.append('action', 'save');
+    body.append('id', idEl ? idEl.value : '0');
+    body.append('code', code);
+    body.append('name', name);
+    body.append('sort', sortEl && sortEl.value !== '' ? sortEl.value : '50');
+    body.append('status', statusEl ? statusEl.value : '1');
+    var scrollY = window.scrollY;
+    var resetBtn = function () { if (submitEl) { submitEl.disabled = false; submitEl.textContent = oldLabel; } };
+    fetch(form.getAttribute('action') || window.location.pathname, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+        'X-CSRF-Token': pageCsrf,
+        'X-Requested-With': 'XMLHttpRequest',
+        'Accept': 'application/json'
+      },
+      body: body.toString()
+    }).then(function (res) {
+      return res.text().then(function (text) {
+        var data;
+        try { data = JSON.parse(text); } catch (ex) { throw new Error('服务器返回异常：' + text.slice(0, 80)); }
+        if (!res.ok && data && data.msg) { throw new Error(data.msg); }
+        return data;
+      });
+    }).then(function (r) {
+      if (!r || !r.ok) {
+        toast('✖ ' + ((r && r.msg) || '保存失败'), false);
+        resetBtn();
+        return;
+      }
+      // 保存成功：重新拉取当前列表 HTML 原地替换 tbody，保持滚动位置不变
+      fetch(window.location.href, {
+        credentials: 'same-origin',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' }
+      }).then(function (res2) {
+        if (!res2.ok) { throw new Error('列表刷新失败'); }
+        return res2.text();
+      }).then(function (html) {
+        var doc = new DOMParser().parseFromString(html, 'text/html');
+        var newBody = doc.querySelector('table.table tbody');
+        var curBody = document.querySelector('table.table tbody');
+        if (newBody && curBody) { curBody.innerHTML = newBody.innerHTML; }
+        var newTotal = doc.querySelector('#player-total');
+        var curTotal = document.querySelector('#player-total');
+        if (newTotal && curTotal) { curTotal.textContent = newTotal.textContent; }
+        if (typeof scrollY === 'number') { try { window.scrollTo(0, scrollY); } catch (e2) {} }
+        closeModal();
+        toast('✔ ' + (r.msg || '保存成功'), true);
+      }).catch(function (err) {
+        try { if (window.rememberAdminScroll) { window.rememberAdminScroll(); } } catch (e3) {}
+        toast('✖ ' + ((err && err.message) || '列表刷新失败，正在重新加载'), false);
+        closeModal();
+        setTimeout(function () { location.reload(); }, 700);
+      });
+    }).catch(function (err) {
+      toast('✖ ' + err.message, false);
+      resetBtn();
+    });
+  });
+  // 兼容旧链接 ?edit=ID：自动打开对应编辑弹窗
+  try {
+    var editParam = new URLSearchParams(window.location.search).get('edit') || '';
+    if (editParam) {
+      var targetBtn = document.querySelector('.js-player-edit[data-id="' + editParam + '"]');
+      if (targetBtn) { openModal({ id: editParam, code: targetBtn.getAttribute('data-code'), name: targetBtn.getAttribute('data-name'), sort: targetBtn.getAttribute('data-sort'), status: targetBtn.getAttribute('data-status') }); }
+    }
+  } catch (e) {}
+})();
+
+/* 播放器管理：显示名称 / 排序点击快速编辑（二级弹窗，保存后原地刷新列表并重新按排序从大到小排列） */
+(function () {
+  var modal = document.getElementById('pa-quick-modal');
+  if (!modal) return;
+  var form = document.getElementById('pa-quick-form');
+  var titleEl = document.getElementById('pa-quick-title');
+  var subEl = document.getElementById('pa-quick-sub');
+  var labelEl = document.getElementById('pa-quick-label');
+  var valEl = document.getElementById('pa-quick-value');
+  var idEl = document.getElementById('pa-quick-id');
+  var fieldEl = document.getElementById('pa-quick-field');
+  var codeEl = document.getElementById('pa-quick-code');
+  var nameEl = document.getElementById('pa-quick-name');
+  var sortEl = document.getElementById('pa-quick-sort');
+  var statusEl = document.getElementById('pa-quick-status');
+  var submitEl = document.getElementById('pa-quick-submit');
+  var closeBtn = document.getElementById('pa-quick-close');
+  var cancelBtn = document.getElementById('pa-quick-cancel');
+  var pageCsrf = window.__ADMIN_CSRF__ || '';
+  var toastTimer = null;
+  var toast = function (msg, ok) {
+    var el = document.querySelector('.toast');
+    if (!el) { el = document.createElement('div'); document.body.appendChild(el); }
+    el.textContent = msg;
+    el.className = 'toast show ' + (ok ? 'ok' : 'err');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.classList.remove('show'); }, 3200);
+  };
+  var close = function () { modal.hidden = true; document.body.classList.remove('modal-open'); };
+  var open = function (btn) {
+    var f = btn.getAttribute('data-field') || 'sort';
+    if (idEl) { idEl.value = btn.getAttribute('data-id') || '0'; }
+    if (fieldEl) { fieldEl.value = f; }
+    if (codeEl) { codeEl.value = btn.getAttribute('data-code') || ''; }
+    if (nameEl) { nameEl.value = btn.getAttribute('data-name') || ''; }
+    if (sortEl) { sortEl.value = btn.getAttribute('data-sort') || '50'; }
+    if (statusEl) { statusEl.value = btn.getAttribute('data-status') || '1'; }
+    if (f === 'name') {
+      if (titleEl) { titleEl.textContent = '修改显示名称'; }
+      if (subEl) { subEl.textContent = '编码：' + (codeEl ? codeEl.value : '') + '　回车或点击保存立即生效'; }
+      if (labelEl) { labelEl.textContent = '显示名称'; }
+      if (valEl) { valEl.type = 'text'; valEl.value = nameEl ? nameEl.value : ''; valEl.maxLength = 40; }
+    } else {
+      if (titleEl) { titleEl.textContent = '修改排序'; }
+      if (subEl) { subEl.textContent = '编码：' + (codeEl ? codeEl.value : '') + '　数值越大越靠前，保存后立即重新排序'; }
+      if (labelEl) { labelEl.textContent = '排序（越大越靠前）'; }
+      if (valEl) { valEl.type = 'number'; valEl.value = sortEl ? sortEl.value : '50'; }
+    }
+    if (submitEl) { submitEl.disabled = false; submitEl.textContent = '保存'; }
+    modal.hidden = false;
+    document.body.classList.add('modal-open');
+    setTimeout(function () { try { if (valEl) { valEl.focus(); valEl.select(); } } catch (e) {} }, 40);
+  };
+  document.addEventListener('click', function (e) {
+    var btn = e.target && e.target.closest ? e.target.closest('.js-player-quick') : null;
+    if (btn) { open(btn); }
+  });
+  if (closeBtn) { closeBtn.addEventListener('click', close); }
+  if (cancelBtn) { cancelBtn.addEventListener('click', close); }
+  modal.addEventListener('click', function (e) { if (e.target === modal) { close(); } });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !modal.hidden) { close(); } });
+  if (!form) return;
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var f = fieldEl ? fieldEl.value : 'sort';
+    var v = (valEl && valEl.value != null) ? String(valEl.value).trim() : '';
+    if (f === 'name' && !v) { toast('显示名称不能为空', false); return; }
+    if (f === 'sort' && v === '') { v = '0'; }
+    var newName = f === 'name' ? v : (nameEl ? nameEl.value : '');
+    var newSort = f === 'sort' ? v : (sortEl ? sortEl.value : '50');
+    var oldLabel = submitEl ? submitEl.textContent : '';
+    if (submitEl) { submitEl.disabled = true; submitEl.textContent = '保存中…'; }
+    var resetBtn = function () { if (submitEl) { submitEl.disabled = false; submitEl.textContent = oldLabel; } };
+    var body = new URLSearchParams();
+    body.append('_token', pageCsrf);
+    body.append('action', 'save');
+    body.append('id', idEl ? idEl.value : '0');
+    body.append('code', codeEl ? codeEl.value : '');
+    body.append('name', newName);
+    body.append('sort', newSort);
+    body.append('status', statusEl ? statusEl.value : '1');
+    var scrollY = window.scrollY;
+    fetch(form.getAttribute('action') || ((window.__ADMIN_BASE__ || '/admin/') + 'playsources.php'), {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+        'X-CSRF-Token': pageCsrf,
+        'X-Requested-With': 'XMLHttpRequest',
+        'Accept': 'application/json'
+      },
+      body: body.toString()
+    }).then(function (res) {
+      return res.text().then(function (text) {
+        var data;
+        try { data = JSON.parse(text); } catch (ex) { throw new Error('服务器返回异常：' + text.slice(0, 80)); }
+        if (!res.ok && data && data.msg) { throw new Error(data.msg); }
+        return data;
+      });
+    }).then(function (r) {
+      if (!r || !r.ok) {
+        toast('✖ ' + ((r && r.msg) || '保存失败'), false);
+        resetBtn();
+        return;
+      }
+      fetch(window.location.href, {
+        credentials: 'same-origin',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' }
+      }).then(function (res2) {
+        if (!res2.ok) { throw new Error('列表刷新失败'); }
+        return res2.text();
+      }).then(function (html) {
+        var doc = new DOMParser().parseFromString(html, 'text/html');
+        var newBody = doc.querySelector('table.table tbody');
+        var curBody = document.querySelector('table.table tbody');
+        if (newBody && curBody) { curBody.innerHTML = newBody.innerHTML; }
+        var newTotal = doc.querySelector('#player-total');
+        var curTotal = document.querySelector('#player-total');
+        if (newTotal && curTotal) { curTotal.textContent = newTotal.textContent; }
+        if (typeof scrollY === 'number') { try { window.scrollTo(0, scrollY); } catch (e2) {} }
+        close();
+        toast('✔ ' + (r.msg || '已保存'), true);
+      }).catch(function (err) {
+        try { if (window.rememberAdminScroll) { window.rememberAdminScroll(); } } catch (e3) {}
+        toast('✖ ' + ((err && err.message) || '列表刷新失败，正在重新加载'), false);
+        close();
+        setTimeout(function () { location.reload(); }, 700);
+      });
+    }).catch(function (err) {
+      toast('✖ ' + err.message, false);
+      resetBtn();
+    });
+  });
+})();
+
+/* 视频库筛选：按采集源 / 按播放器 互斥，选中一个另一个自动回到默认项 */
+(function () {
+  var bar = document.querySelector('.filter-bar');
+  if (!bar) return;
+  var src = bar.querySelector('select[name="src"]');
+  var pf = bar.querySelector('select[name="pf"]');
+  if (!src || !pf) return;
+  src.addEventListener('change', function () { if (src.value !== '0') { pf.value = ''; } });
+  pf.addEventListener('change', function () { if (pf.value !== '') { src.value = '0'; } });
+})();

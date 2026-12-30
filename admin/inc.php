@@ -92,7 +92,6 @@ function admin_header(string $title, string $active = ''): void
     <div class="admin-side-foot">
       <a class="side-link" href="/" target="_blank" rel="noopener"><?= admin_icon('site') ?><span>访问前台</span></a>
       <a class="side-link" href="<?= e(admin_url('logout.php')) ?>"><?= admin_icon('logout') ?><span>退出登录</span></a>
-      <div class="admin-ver"><?= e(APP_BRAND . ' ' . app_version_label()) ?></div>
     </div>
   </aside>
   <div class="admin-main">
@@ -114,6 +113,7 @@ function admin_footer(): void
     </div>
   </div>
 </div>
+<footer class="admin-foot"><?= e(APP_BRAND . ' ' . app_version_label()) ?></footer>
 <script>window.__ADMIN_CSRF__ = <?= json_encode(csrf_token()) ?>;window.__ADMIN_BASE__ = <?= json_encode('/' . admin_entry() . '/') ?>;</script>
 <script src="<?= asset('js/admin.js') ?>"></script>
 <?php if (!empty($GLOBALS['admin_stale_stats'])): ?>

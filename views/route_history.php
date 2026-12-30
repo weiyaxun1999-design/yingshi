@@ -23,8 +23,9 @@ if (($p ?? '') === 'history_delete') {
     }
     $pdo = db();
     $all = input_str('all') === '1';
+    // 前台删除仅对自己的列表隐藏（软删除），后台用户管理中的播放历史仍然保留
     if ($all) {
-        $st = $pdo->prepare('DELETE FROM user_play_history WHERE user_id = ?');
+        $st = $pdo->prepare('UPDATE user_play_history SET user_deleted = 1 WHERE user_id = ? AND user_deleted = 0');
         $st->execute([(int)$hu['id']]);
         json_out(['ok' => true, 'all' => true, 'deleted' => $st->rowCount()]);
     }
@@ -32,7 +33,7 @@ if (($p ?? '') === 'history_delete') {
     if ($vid <= 0) {
         json_out(['ok' => false, 'error' => '缺少影片 ID']);
     }
-    $st = $pdo->prepare('DELETE FROM user_play_history WHERE user_id = ? AND video_id = ?');
+    $st = $pdo->prepare('UPDATE user_play_history SET user_deleted = 1 WHERE user_id = ? AND video_id = ? AND user_deleted = 0');
     $st->execute([(int)$hu['id'], $vid]);
     json_out(['ok' => true, 'all' => false, 'deleted' => $st->rowCount()]);
 }
@@ -61,7 +62,7 @@ $pdo = db();
 $st = $pdo->prepare('SELECT h.video_id, h.play_from, h.ep, h.ep_name, h.progress, h.duration, h.updated_at,
         v.name AS video_name, v.pic, v.remarks
     FROM user_play_history h LEFT JOIN videos v ON v.id = h.video_id
-    WHERE h.user_id = ? ORDER BY h.updated_at DESC, h.id DESC LIMIT 100');
+    WHERE h.user_id = ? AND h.user_deleted = 0 ORDER BY h.updated_at DESC, h.id DESC LIMIT 100');
 $st->execute([(int)$hu['id']]);
 $playMap = play_source_map();
 $fmt = static function (int $s): string {

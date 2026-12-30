@@ -26,6 +26,61 @@ function user_client_ip(): string
     return substr((string)($_SERVER['REMOTE_ADDR'] ?? ''), 0, 60);
 }
 
+/* ---------------- 密码明文（后台用户编辑页查看 / 修改用） ---------------- */
+
+/** 明文加密密钥：首次使用时随机生成并保存到 data/secret.key（web 不可直接访问） */
+function user_secret_key(): string
+{
+    static $key = null;
+    if ($key !== null) {
+        return $key;
+    }
+    $file = DATA_PATH . '/secret.key';
+    $raw = is_file($file) ? trim((string)@file_get_contents($file)) : '';
+    if (strlen($raw) < 32) {
+        if (!is_dir(DATA_PATH)) {
+            @mkdir(DATA_PATH, 0755, true);
+        }
+        $raw = bin2hex(random_bytes(32));
+        @file_put_contents($file, $raw, LOCK_EX);
+        @chmod($file, 0600);
+    }
+    $key = hash('sha256', $raw, true);
+    return $key;
+}
+
+/** 保存密码明文：AES-256-GCM 加密后入库，返回待写入 password_plain 的字符串 */
+function user_password_plain_store(string $plain): string
+{
+    if ($plain === '' || !function_exists('openssl_encrypt')) {
+        return '';
+    }
+    $iv = random_bytes(12);
+    $tag = '';
+    $cipher = openssl_encrypt($plain, 'aes-256-gcm', user_secret_key(), OPENSSL_RAW_DATA, $iv, $tag);
+    if ($cipher === false) {
+        return '';
+    }
+    return 'enc1:' . base64_encode($iv . $tag . $cipher);
+}
+
+/** 读取密码明文：旧数据未记录或解密失败返回空串 */
+function user_password_plain_read(string $stored): string
+{
+    if (strpos($stored, 'enc1:') !== 0 || !function_exists('openssl_decrypt')) {
+        return '';
+    }
+    $bin = base64_decode(substr($stored, 5), true);
+    if ($bin === false || strlen($bin) < 28) {
+        return '';
+    }
+    $iv = substr($bin, 0, 12);
+    $tag = substr($bin, 12, 16);
+    $cipher = substr($bin, 28);
+    $plain = openssl_decrypt($cipher, 'aes-256-gcm', user_secret_key(), OPENSSL_RAW_DATA, $iv, $tag);
+    return $plain === false ? '' : $plain;
+}
+
 /* ---------------- 用户组 ---------------- */
 
 function user_groups(bool $refresh = false): array
@@ -412,13 +467,14 @@ function user_history_record(int $userId, int $videoId, string $playFrom, int $e
     try {
         $now = time();
         // 打开播放页时记录/更新当前播放的线路与集数；同一集保留已记忆的进度，换集则进度归零
-        db()->prepare('INSERT INTO user_play_history(user_id, video_id, play_from, ep, ep_name, progress, duration, created_at, updated_at) VALUES(?,?,?,?,?,0,0,?,?)
+        db()->prepare('INSERT INTO user_play_history(user_id, video_id, play_from, ep, ep_name, progress, duration, user_deleted, created_at, updated_at) VALUES(?,?,?,?,?,0,0,0,?,?)
             ON DUPLICATE KEY UPDATE
                 progress = IF(ep = VALUES(ep), progress, 0),
                 duration = IF(ep = VALUES(ep), duration, 0),
                 play_from = VALUES(play_from),
                 ep = VALUES(ep),
                 ep_name = VALUES(ep_name),
+                user_deleted = 0,
                 updated_at = VALUES(updated_at)')
             ->execute([$userId, $videoId, mb_substr($playFrom, 0, 50), max(0, $ep), mb_substr($epName, 0, 100), $now, $now]);
     } catch (Throwable $e) {

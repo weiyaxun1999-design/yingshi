@@ -68,10 +68,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $regGroupId = $gidOk;
                     }
                 }
-                $st = $pdo->prepare('INSERT INTO users(username, password_hash, group_id, status, expires_at, invite_code, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?)');
+                $st = $pdo->prepare('INSERT INTO users(username, password_hash, password_plain, group_id, status, expires_at, invite_code, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?)');
                 $st->execute([
                     $username,
                     password_hash($password, PASSWORD_DEFAULT),
+                    user_password_plain_store($password),
                     $regGroupId,
                     1,
                     user_expiry_default(),

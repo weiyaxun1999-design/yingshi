@@ -11,7 +11,7 @@ if (isset($_SERVER['SCRIPT_FILENAME']) && realpath((string)$_SERVER['SCRIPT_FILE
 }
 
 if (!defined('DB_SCHEMA_VERSION')) {
-    define('DB_SCHEMA_VERSION', '20261230d');
+    define('DB_SCHEMA_VERSION', '20261230f');
 }
 function db_config(): array
 {
@@ -241,6 +241,7 @@ function db_init(): void
         `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
         `username` VARCHAR(32) NOT NULL DEFAULT '',
         `password_hash` VARCHAR(255) NOT NULL DEFAULT '',
+        `password_plain` VARCHAR(255) NOT NULL DEFAULT '',
         `group_id` INT UNSIGNED NOT NULL DEFAULT 0,
         `status` TINYINT NOT NULL DEFAULT 1,
         `expires_at` INT UNSIGNED NOT NULL DEFAULT 0,
@@ -302,6 +303,7 @@ function db_init(): void
         `ep_name` VARCHAR(100) NOT NULL DEFAULT '',
         `progress` INT UNSIGNED NOT NULL DEFAULT 0,
         `duration` INT UNSIGNED NOT NULL DEFAULT 0,
+        `user_deleted` TINYINT NOT NULL DEFAULT 0,
         `created_at` INT UNSIGNED NOT NULL DEFAULT 0,
         `updated_at` INT UNSIGNED NOT NULL DEFAULT 0,
         UNIQUE KEY `uk_user_video` (`user_id`, `video_id`),
@@ -433,6 +435,10 @@ function db_init(): void
     if (!in_array('duration', $hpCols, true)) {
         $pdo->exec('ALTER TABLE user_play_history ADD COLUMN `duration` INT UNSIGNED NOT NULL DEFAULT 0 AFTER `progress`');
     }
+    // 用户在前台删除播放历史改为仅隐藏（软删除），后台「播放历史」仍保留完整记录
+    if (!in_array('user_deleted', $hpCols, true)) {
+        $pdo->exec('ALTER TABLE user_play_history ADD COLUMN `user_deleted` TINYINT NOT NULL DEFAULT 0 AFTER `duration`');
+    }
 
     // 轻量迁移：老库补充字段
     $cols = $pdo->query('SHOW COLUMNS FROM categories')->fetchAll(PDO::FETCH_COLUMN);
@@ -442,6 +448,10 @@ function db_init(): void
     $ucols = $pdo->query('SHOW COLUMNS FROM users')->fetchAll(PDO::FETCH_COLUMN);
     if (!in_array('max_devices', $ucols, true)) {
         $pdo->exec('ALTER TABLE users ADD COLUMN max_devices INT NOT NULL DEFAULT 2 AFTER status');
+    }
+    // 后台用户编辑页查看密码明文（AES-256-GCM 加密保存，仅管理员可见）
+    if (!in_array('password_plain', $ucols, true)) {
+        $pdo->exec('ALTER TABLE users ADD COLUMN `password_plain` VARCHAR(255) NOT NULL DEFAULT \'\' AFTER `password_hash`');
     }
     // 一次性迁移：登录设备默认限制由 1 台调整为 2 台（老用户原为默认值 1 的一并放宽到 2）
     $mdFlag = (int)$pdo->query("SELECT COUNT(*) FROM settings WHERE k = 'max_devices_default_2'")->fetchColumn();

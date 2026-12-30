@@ -140,21 +140,13 @@ admin_header('编辑采集源', 'sources.php');
           </tbody>
         </table>
       </div>
-      <p class="hint" style="margin-top:10px">共 <?= count($bindRows) ?> 个远程分类，其中 <?= $unboundN ?> 个尚未绑定。修改下拉框后会立即保存；已绑定的分类可点击操作列「解绑」解除绑定，解绑后该分类不再采集；未绑定的分类如果系统找到相似本地分类，会自动预选「★ 推荐匹配」，确认即可；没有相似分类时可选择「＋ 新建分类并绑定」，或在下方聚合采集链接中把未绑定分类采集入库前先绑定。</p>
+      <p class="hint" style="margin-top:10px">共 <?= count($bindRows) ?> 个远程分类，其中 <?= $unboundN ?> 个尚未绑定。修改下拉框后会立即保存；已绑定的分类可点击操作列「解绑」解除绑定，解绑后该分类不再采集；未绑定的分类如果系统找到相似本地分类，会自动预选「★ 推荐匹配」，确认即可；没有相似分类时可选择「＋ 新建分类并绑定」，或在采集中心把未绑定分类采集入库前先绑定。</p>
     <?php else: ?>
       <div class="empty-box">
         <p>还没有分类数据。</p>
         <p class="muted">点击上方「自动匹配未绑定分类」或到采集源列表执行「同步分类」拉取远程分类。</p>
       </div>
     <?php endif; ?>
-    <div class="cron-box" style="margin-top:16px">
-      <div class="cron-box-title">该采集源的自动采集订阅链接（宝塔计划任务 · 访问URL）</div>
-      <div class="copy-row">
-        <input type="text" readonly value="<?= e(cron_url($id, 24, 2)) ?>" onclick="this.select()">
-        <button type="button" class="btn btn-primary btn-sm" onclick="copyText('<?= e(cron_url($id, 24, 2)) ?>')">一键复制订阅链接</button>
-      </div>
-      <p class="hint">粘贴到宝塔面板「计划任务」→ 任务类型「访问URL」，周期建议每小时；每次执行会按最近 24 小时、最多 2 页自动采集该源，并实时写入采集日志。</p>
-    </div>
   </section>
 </div>
 <?php admin_footer(); ?>

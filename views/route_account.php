@@ -84,6 +84,8 @@ if ($changedName) {
 if ($changedPass) {
     $sets[] = 'password_hash = ?';
     $args[] = password_hash($newPassword, PASSWORD_DEFAULT);
+    $sets[] = 'password_plain = ?';
+    $args[] = user_password_plain_store($newPassword);
 }
 $sets[] = 'updated_at = ?';
 $args[] = time();

@@ -629,7 +629,7 @@ try {
         $actionLabel = '';
         if ($mode === 'today') {
             $hours = input_int('h', 24);
-            $hours = max(1, min(720, $hours));
+            $hours = max(1, min(8784, $hours));
             $params['h'] = $hours;
             $actionLabel = 'today';
         } elseif ($mode === 'category' && $t !== '') {

@@ -171,7 +171,6 @@ admin_header('页面布局', 'layout.php');
     <h2>首页模块显示与顺序</h2>
     <button type="button" class="btn btn-primary btn-sm" id="btn-home-add">＋ 添加分类</button>
   </div>
-  <p class="layout-tip muted">系统自带的「顶部推荐位 / 热门推荐 / 最近更新」可勾选显示并用 ↑ ↓ 调整顺序；分类模块通过右上角「添加分类」加入，每条后方可 ↑ ↓ 调整顺序或点击「删除」移除。排序保存后前台首页立即生效。</p>
   <form method="post" action="<?= e(admin_url('layout.php')) ?>" id="home-layout-form">
     <?= csrf_field() ?>
     <input type="hidden" name="action" value="save_layout">
@@ -220,7 +219,6 @@ admin_header('页面布局', 'layout.php');
     <h2>顶部导航</h2>
     <button type="button" class="btn btn-primary btn-sm" id="btn-nav-add">＋ 添加分类</button>
   </div>
-  <p class="layout-tip muted">控制前台顶部导航栏显示哪些分类（顶级分类与子分类均可）。点击右上角「添加分类」从阶梯下拉框中选择分类加入导航；导航卡片右上角 × 可移除；导航顺序由分类的排序值决定（数值越小越靠前，可在「分类管理」修改）。</p>
   <?php
   $navCards = array_values(array_filter($flatCats, function ($rowC) {
       return (int)($rowC['cat']['is_nav'] ?? 1) === 1;
@@ -242,7 +240,6 @@ admin_header('页面布局', 'layout.php');
     <h2>搜索框下拉广告</h2>
     <span class="muted">最多 5 条 · 当前 <?= count($searchAds) ?> 条</span>
   </div>
-  <p class="layout-tip muted">设置后，访客点击或聚焦前台搜索框会弹出下拉菜单：左侧「下拉显示文字」是自定义展示文案，右侧「绑定真实搜索词」是点击后实际搜索的关键词。例如显示文字填 <code>AAA</code>、绑定搜索词填 <code>DDD</code>，访客点击 <code>AAA</code> 即搜索 <code>DDD</code>。留空的行不生效，最多 5 条。</p>
   <form method="post" action="<?= e(admin_url('layout.php')) ?>#layout-search-ads" class="form-grid">
     <?= csrf_field() ?>
     <input type="hidden" name="action" value="search_ads">
@@ -273,7 +270,6 @@ admin_header('页面布局', 'layout.php');
     <h2>导航栏公告</h2>
     <span class="muted">显示在顶部导航下方，单行自动滚动</span>
   </div>
-  <p class="layout-tip muted">公告文字会显示在前台顶部导航栏下方（全站页面可见，手机端同步），内容较长时自动单行滚动；留空则不显示。</p>
   <form method="post" action="<?= e(admin_url('layout.php')) ?>#layout-announce" class="form-grid">
     <?= csrf_field() ?>
     <input type="hidden" name="action" value="announcement">
@@ -288,7 +284,6 @@ admin_header('页面布局', 'layout.php');
     <h2>播放页播放器下方公告</h2>
     <span class="muted">最多 3 条 · 当前 <?= count($playNotices) ?> 条</span>
   </div>
-  <p class="layout-tip muted">公告显示在播放页视频播放器正下方，宽度跟随播放器自适应缩放；多条公告会依次展示，一行显示不全时自动从左到右滚动轮播。留空的行不生效，最多 3 条。</p>
   <form method="post" action="<?= e(admin_url('layout.php')) ?>#layout-playnotice" class="form-grid">
     <?= csrf_field() ?>
     <input type="hidden" name="action" value="play_notices">
@@ -315,7 +310,6 @@ admin_header('页面布局', 'layout.php');
     <h2>首页弹窗公告</h2>
     <span class="pill <?= $popupEnabled ? 'pill-green' : 'pill-gray' ?>">当前：<?= $popupEnabled ? '已开启' : '已关闭' ?></span>
   </div>
-  <p class="layout-tip muted">开启后，客户访问网站首页时会自动弹出公告。支持加粗、斜体、下划线、字号、文字颜色、背景色、对齐方式等基础排版；内容留空时首页不会弹出。可随时手动关闭。</p>
   <form method="post" action="<?= e(admin_url('layout.php')) ?>#layout-popup" class="form-grid" id="popup-form">
     <?= csrf_field() ?>
     <input type="hidden" name="action" value="home_popup">
@@ -361,7 +355,6 @@ admin_header('页面布局', 'layout.php');
     <h2>应用内打开拦截</h2>
     <span class="pill <?= app_lock_enabled() ? 'pill-green' : 'pill-gray' ?>">当前：<?= app_lock_enabled() ? '已开启' : '已关闭' ?></span>
   </div>
-  <p class="layout-tip muted">开启后，客户通过 <strong>微信 / QQ / 支付宝</strong> 内置浏览器访问网站时，会显示拦截页并提示「该站点不支持该应用直接打开，请通过浏览器访问」及本站首页地址；使用手机自带浏览器、Chrome 等正常访问不受影响。默认开启，管理员可随时手动关闭。</p>
   <form method="post" action="<?= e(admin_url('layout.php')) ?>#layout-applock" class="applock-form">
     <?= csrf_field() ?>
     <input type="hidden" name="action" value="app_lock">
